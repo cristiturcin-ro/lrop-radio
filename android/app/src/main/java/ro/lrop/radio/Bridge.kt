@@ -43,6 +43,7 @@ class Bridge(private val act: MainActivity) {
         val a = org.json.JSONArray(json)
         ro.lrop.radio.kiwi.SpectrumScanner.configure(IntArray(a.length()) { a.getInt(it) }, active)
     }
+    @JavascriptInterface fun lastMeasure(): String = ro.lrop.radio.kiwi.SpectrumScanner.lastJson()
     @JavascriptInterface fun measureNow() = ro.lrop.radio.kiwi.SpectrumScanner.measureNow()
     @JavascriptInterface fun scan(on: Boolean, dwellMs: Int) = svc { scan(on, dwellMs.toLong()) }
     @JavascriptInterface fun drainLog(): String = JSONArray(Radio.drainLog()).toString()

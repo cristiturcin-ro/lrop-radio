@@ -28,7 +28,8 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
         transferInitializing(dataSpec)
         val f = dataSpec.uri.getQueryParameter("f")?.toDoubleOrNull() ?: throw IOException("kiwi: fără frecvență")
         val mode = (dataSpec.uri.getQueryParameter("m") ?: "am").lowercase()
-        val (s, g) = KiwiTuner.acquire(f, mode)     // aceeași conexiune între posturi: doar acord nou
+        val rxId = dataSpec.uri.getQueryParameter("rx")  // receptorul unde postul se aude cel mai bine acum
+        val (s, g) = KiwiTuner.acquire(f, mode, rxId) // același receptor: doar acord nou, fără reconectare
         session = s; gen = g
         header = wav(Math.round(s.sampleRate).toInt())
         hPos = 0

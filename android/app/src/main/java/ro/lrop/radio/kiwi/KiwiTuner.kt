@@ -18,6 +18,7 @@ object KiwiTuner {
     var backAfter = 120_000L
     /** în teste: lista de candidați fără rețea */
     var candidatesFor: (Double) -> List<KiwiRx> = { KiwiDirectory.candidates(it) }
+    var rxFor: (String?) -> KiwiRx? = { KiwiDirectory.byId(it) }
 
     private var s: KiwiSession? = null
     private var users = 0                      // la schimbarea postului sursa nouă se poate deschide înaintea închiderii celei vechi
@@ -27,20 +28,23 @@ object KiwiTuner {
     val current: KiwiSession? get() = s
 
     /** sesiunea + generația acordului (cititorul o dă la read) */
-    @Synchronized fun acquire(f: Double, mode: String): Pair<KiwiSession, Int> {
-        val r = connect(f, mode)
+    /** rxId: receptorul unde postul se aude cel mai bine acum (din SpectrumScanner); null = alegere obișnuită */
+    @Synchronized fun acquire(f: Double, mode: String, rxId: String? = null): Pair<KiwiSession, Int> {
+        val r = connect(f, mode, rxId)
         users++
         return r
     }
 
-    private fun connect(f: Double, mode: String): Pair<KiwiSession, Int> {
+    private fun connect(f: Double, mode: String, rxId: String?): Pair<KiwiSession, Int> {
         pending?.cancel(false); pending = null
-        val cands = candidatesFor(f)
+        // receptorul fixat de tine bate alegerea automată
+        val want = if (KiwiDirectory.pinned == null) rxFor(rxId) else null
+        val cands = (listOfNotNull(want) + candidatesFor(f)).distinctBy { it.id }
         val cur = s
         if (cur != null && cur.alive && cur.rx.covers(f)) {
             val best = cands.firstOrNull()
             val stay = best == null || best.id == cur.rx.id ||
-                System.currentTimeMillis() - cur.openedAt < backAfter
+                (want == null && System.currentTimeMillis() - cur.openedAt < backAfter)
             if (stay) {
                 val g = cur.retune(f, mode)
                 Radio.log("ACORD ${"%.3f".format(java.util.Locale.US, f).trimEnd('0').trimEnd('.')} kHz")

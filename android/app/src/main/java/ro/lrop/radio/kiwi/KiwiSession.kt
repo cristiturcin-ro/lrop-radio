@@ -95,14 +95,21 @@ class KiwiSession(
                 }
             }
             if (closed && q.isEmpty()) return -1
-            val next = q.poll(500, TimeUnit.MILLISECONDS)
-            if (next == null) { if (failure != null || closed) return -1; continue }
+            val next = q.poll(GAP_MS, TimeUnit.MILLISECONDS)
+                ?: if (failure != null || closed) return -1
+                   else ByteArray(fill()).also { gaps++ }          // gol de rețea: liniște, nu rebuffer
             synchronized(rl) {
                 if (g != gen) return -1
                 cur = next; curPos = 0
             }
         }
     }
+
+    /** liniște cât am așteptat (GAP_MS), ca playerul să rămână în timp real */
+    private fun fill() = (Math.round((if (rate > 0) rate else 12000.0) * GAP_MS / 1000.0).toInt()) * 2
+
+    /** câte goluri am umplut (jurnal / teste) */
+    @Volatile var gaps = 0; private set
 
     fun close() {
         closed = true
@@ -153,8 +160,10 @@ class KiwiSession(
                 if (rate <= 0) return
                 if (got) { Radio.dbm = f.dbm }                    // primul pachet are un nivel vechi
                 q.addLast(f.pcm)
-                // ExoPlayer e în urmă (ex. receptorul dă puțin mai repede decât 12000/s): nu lăsăm coada să crească
-                while (q.size > 400) q.pollFirst()
+                // deriva de ceas (receptorul dă puțin mai repede decât cântă telefonul) sau o rafală după un gol:
+                // ținem în coadă cel mult ~1,5 s, ca sunetul să rămână „live”
+                val max = maxQueued(f.pcm.size)
+                while (q.size > max) q.pollFirst()
                 val now = System.currentTimeMillis()
                 if (now - lastKa > 2000) { send("SET keepalive"); lastKa = now }
                 if (!got) synchronized(lock) { got = true; lock.notifyAll() }
@@ -180,11 +189,16 @@ class KiwiSession(
         tune()
         send("SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50")
         send("SET squelch=0 max=0")
-        send("SET compression=0")
+        send("SET compression=1")          // ADPCM, ca interfața web Kiwi: de 4 ori mai puține date (~50 kbit/s)
         send("SET keepalive")
     }
 
+    private fun maxQueued(chunk: Int) = if (chunk <= 0) 400 else maxOf(4, ((rate * 2 * MAX_LAG_S) / chunk).toInt())
+
     companion object {
+        const val GAP_MS = 100L
+        const val MAX_LAG_S = 1.5
+
         /**
          * Modul și filtrul trimise receptorului. Radiodifuziune (AM): AM sincron, ±4 kHz, ca filtrul
          * unui radio de buzunar; posturile SW stau la 5 kHz unul de altul, iar ±4,9 kHz lua și vecinul.

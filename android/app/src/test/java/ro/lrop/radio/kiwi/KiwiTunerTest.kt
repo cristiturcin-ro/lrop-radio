@@ -111,4 +111,17 @@ class KiwiTunerTest {
         KiwiDirectory.setListForTest(listOf(far, near))
         assertEquals("KN6KEZ București", KiwiDirectory.candidates(5955.0).first().name)
     }
+
+    @Test fun station_goes_to_the_receiver_where_it_sounds_best() {
+        val other = KiwiRx(server.url("/").toString().replace("localhost", "127.0.0.1"), "Olanda", 52.2, 6.9, 1, 8, 30)
+        KiwiTuner.rxFor = { id -> listOf(near, other).find { it.id == id } }
+        val (a, _) = KiwiTuner.acquire(5955.0, "am", near.id)
+        val (b, _) = KiwiTuner.acquire(6005.0, "am", near.id)
+        assertSame(a, b)                                    // același receptor: doar acord
+        val (c, _) = KiwiTuner.acquire(7220.0, "am", other.id)
+        assertNotSame(a, c)                                 // alt receptor: conexiune nouă acolo
+        assertEquals("Olanda", c.rx.name)
+        assertEquals(2, conns.get())
+        KiwiTuner.rxFor = { KiwiDirectory.byId(it) }
+    }
 }

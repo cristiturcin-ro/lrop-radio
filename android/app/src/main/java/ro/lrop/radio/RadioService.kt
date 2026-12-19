@@ -117,8 +117,9 @@ class RadioService : MediaSessionService() {
         }
         val wasPlaying = player.playWhenReady
         val curUri = player.currentMediaItem?.localConfiguration?.uri
-        // postul ascultat acum rămâne același dacă e și în lista nouă (ex. lista SW reîmprospătată)
-        val same = items.indexOfFirst { it.localConfiguration?.uri == curUri }
+        // postul ascultat acum rămâne același dacă e și în lista nouă (ex. lista SW reîmprospătată);
+        // pe SW receptorul (&rx=) poate diferi: postul continuă pe receptorul pe care cântă
+        val same = curUri?.let { c -> items.indexOfFirst { it.localConfiguration?.uri?.let(::station) == station(c) } } ?: -1
         if (same >= 0 && playlistSig != null && player.mediaItemCount > 0) {
             fromPage {
                 val cur = player.currentMediaItemIndex
@@ -213,6 +214,8 @@ class RadioService : MediaSessionService() {
     }
 
     // ---------------- ce se întâmplă cu playerul ----------------
+
+    private fun station(u: Uri) = u.toString().replace(Regex("&rx=[^&]*"), "")
 
     private fun isKiwi(i: Int) = i in 0 until player.mediaItemCount &&
         player.getMediaItemAt(i).localConfiguration?.uri?.scheme == "kiwi"

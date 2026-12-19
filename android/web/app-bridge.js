@@ -13,7 +13,8 @@ let lastVol = -1, lastNoise = -1, lastSq = null;
 
 const freqTxt = f => f >= 30000 ? (f/1000).toFixed(3) + ' MHz' : f + ' kHz';
 // sursa fiecărui canal: stream direct, LiveATC, sau receptor KiwiSDR ales de partea nativă (kiwi://)
-const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}`
+// (c.kiwi = receptorul unde postul SW se aude cel mai bine acum, ales de SpectrumScanner)
+const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}` + (c.kiwi ? '&rx=' + encodeURIComponent(c.kiwi) : '')
                  : c.url || (c.mount ? CFG.streamBase + c.mount : null);
 const album = c => (c.rx ? 'KiwiSDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 
@@ -62,7 +63,7 @@ window.LROP_APP = {
   // aplicația redeschisă cât radioul cânta în fundal: pagina preia starea serviciului (după adresa postului)
   sync(){
     try{
-      const st = JSON.parse(N.status()), c = list.find(x => urlOf(x) === st.url);
+      const st = JSON.parse(N.status()), noRx = u => (u || '').replace(/&rx=[^&]*/, ''), c = list.find(x => noRx(urlOf(x)) === noRx(st.url));
       if(c && st.state !== 'OFF'){
         const S = R.S;
         S.power = true; S.held = !!st.held; S.feed = c; S.freq = c.f; S.streamState = st.state;

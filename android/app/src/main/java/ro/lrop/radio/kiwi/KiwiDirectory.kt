@@ -99,6 +99,22 @@ object KiwiDirectory {
 
     private const val NEAR_KM = 150.0
 
+    fun byId(id: String?): KiwiRx? = id?.let { i -> list.find { it.id == i } }
+
+    /**
+     * Receptoarele pe care se măsoară posturile SW (cel mai bun pentru fiecare post câștigă):
+     * cel mai apropiat, cele mai bune din estul și centrul Europei, și 1–2 din vest
+     * (posturile vestice se aud mai bine de acolo). Doar libere, fără cele ocupate recent.
+     */
+    fun measureSet(n: Int = 5, l: List<KiwiRx> = all()): List<KiwiRx> {
+        val free = l.filter { it.users < it.max && !isBusy(it) && it.covers(5900.0) && it.covers(17900.0) }
+        val nearest = free.minByOrNull { it.distKm }
+        val east = free.filter { it.distKm < 1500 }.sortedByDescending { score(it) }
+        val west = free.filter { it.lon < 10.0 }.sortedByDescending { it.snr + (it.max - it.users) * 0.5 }
+        return (listOfNotNull(nearest) + east.take(2) + west.take(2) + east.drop(2))
+            .distinctBy { it.id }.take(n)
+    }
+
     /** doar pentru teste */
     fun setListForTest(l: List<KiwiRx>) { list = l; loadedAt = System.currentTimeMillis() }
 
