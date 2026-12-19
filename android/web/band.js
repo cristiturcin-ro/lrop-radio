@@ -34,9 +34,10 @@ function toChannel(e){
   }
   return c;
 }
-const isLit = c => !measured || (measured.get(c.f) ?? -99) >= 10;      // aprins: în program ȘI (după etapa 5) auzit
+const isLit = c => !measured || (measured.get(c.f) ?? 99) >= 10;   // aprins: în program ȘI auzit (nemăsurat = după program)
 function refreshStations(){
   stations = EIBI.activeNow(sched).map(toChannel);
+  report();
   if(band === 'SW') applyList();
   drawDial();
 }
@@ -57,6 +58,9 @@ function applyList(){
   S.ch = i >= 0 ? i : Math.max(0, Math.min(S.ch, l.length - 1));
   LROP_APP.setPlaylist(R.FEEDS);
 }
+
+// spune nativului ce posturi să măsoare din spectru (doar cât timp suntem pe SW)
+function report(){ try{ N.setSchedule(JSON.stringify(stations.map(c => c.f)), band === 'SW'); }catch(e){} }
 
 /* ---------------- comutarea benzii ---------------- */
 function remember(){
@@ -89,6 +93,7 @@ function setBand(b, initial){
   S.feed = null;               // → retune pornește postul din noua bandă
   showDial(b === 'SW');
   syncButton();
+  report();
   R.save(); R.update(); R.syncBtns();
   if(!initial) R.flash(b === 'SW' ? 'BAND SW' : 'BAND AIR');
   R.dlog('BAND ' + b);

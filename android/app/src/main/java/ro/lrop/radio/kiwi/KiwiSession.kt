@@ -37,10 +37,11 @@ class KiwiSession(
     private val lock = Object()
 
     val sampleRate get() = rate
+    private val ts = System.currentTimeMillis()      // aceeași marcă leagă cascada (SpectrumScanner) de sesiunea asta
 
     fun open(timeoutMs: Long = 9000): Int {
         val u = rx.url.trimEnd('/')
-        val wsUrl = u.replaceFirst(Regex("^http", RegexOption.IGNORE_CASE), "ws") + "/kiwi/${System.currentTimeMillis()}/SND"
+        val wsUrl = u.replaceFirst(Regex("^http", RegexOption.IGNORE_CASE), "ws") + "/kiwi/$ts/SND"
         ws = http.newWebSocket(Request.Builder().url(wsUrl).header("User-Agent", "LROP-Radio").build(), listener)
         val end = System.currentTimeMillis() + timeoutMs
         synchronized(lock) {
@@ -52,6 +53,7 @@ class KiwiSession(
         }
         failure?.let { close(); throw if (it == "BUSY") Busy(it) else IOException(it) }
         if (closed) throw IOException("NO LINK")
+        SpectrumScanner.audio = rx to ts
         return Math.round(rate).toInt()
     }
 
@@ -72,6 +74,7 @@ class KiwiSession(
 
     fun close() {
         closed = true
+        if (SpectrumScanner.audio?.second == ts) SpectrumScanner.audio = null
         runCatching { ws?.close(1000, null) }
         ws = null
         synchronized(lock) { lock.notifyAll() }

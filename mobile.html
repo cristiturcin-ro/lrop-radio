@@ -516,7 +516,9 @@ function power(){
 function scan(){
   if(blocked()) return;
   if(S.scan){ stopScan(); return; }
-  if(S.chMode){
+  if(S.chMode && APP){
+    S.scan=-1; APP.scan(true);        // aplicația: scanează serviciul nativ (merge și cu ecranul blocat)
+  } else if(S.chMode){
     S.scan=setInterval(()=>{ S.ch=(S.ch+1)%CH.length; S.freq=CH[S.ch].f; save(); update(); },6000);
   } else {
     S.scan=setInterval(()=>{
@@ -527,7 +529,7 @@ function scan(){
   }
   update(); syncBtns();
 }
-function stopScan(){ if(S.scan){ clearInterval(S.scan); S.scan=null; save(); update(); syncBtns(); } }
+function stopScan(){ if(S.scan){ if(APP) APP.scan(false); clearInterval(S.scan); S.scan=null; save(); update(); syncBtns(); } }
 function mode(){
   if(blocked()) return;
   stopScan();

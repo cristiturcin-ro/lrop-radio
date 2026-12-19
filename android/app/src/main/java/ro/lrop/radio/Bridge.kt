@@ -38,6 +38,13 @@ class Bridge(private val act: MainActivity) {
     @JavascriptInterface fun pinReceiver(id: String) { ro.lrop.radio.kiwi.KiwiDirectory.pinned = id.ifEmpty { null }; Radio.log("KIWI fixat: ${id.ifEmpty { "automat" }}") }
     @JavascriptInterface fun eibi(): String = EiBi.text(act)
     @JavascriptInterface fun refreshEibi(season: String) = EiBi.refresh(act.applicationContext, season)
+    /** posturile SW din program (kHz) – măsurate din spectru cât timp pagina e pe SW */
+    @JavascriptInterface fun setSchedule(json: String, active: Boolean) {
+        val a = org.json.JSONArray(json)
+        ro.lrop.radio.kiwi.SpectrumScanner.configure(IntArray(a.length()) { a.getInt(it) }, active)
+    }
+    @JavascriptInterface fun measureNow() = ro.lrop.radio.kiwi.SpectrumScanner.measureNow()
+    @JavascriptInterface fun scan(on: Boolean, dwellMs: Int) = svc { scan(on, dwellMs.toLong()) }
     @JavascriptInterface fun drainLog(): String = JSONArray(Radio.drainLog()).toString()
     @JavascriptInterface fun log(m: String) = Radio.log("[pagină] $m")
 }

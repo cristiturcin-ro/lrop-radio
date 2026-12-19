@@ -48,6 +48,8 @@ window.LROP_APP = {
     if(Math.abs(n - lastNoise) > .002 || (n === 0) !== (lastNoise === 0)){ lastNoise = n; N.setNoise(n); }
   },
   setPlaylist,
+  // SCAN pe canale: îl face serviciul (6 s pe AIR, 8 s pe SW), ca să meargă și cu ecranul blocat
+  scan(on){ N.scan(!!on, window.LROP_BAND && LROP_BAND.band === 'SW' ? 8000 : 6000); },
   onUpdate(){ if(window.LROP_BAND) LROP_BAND.onUpdate(); },
   init(api){
     R = api;
@@ -91,6 +93,8 @@ window.LROP_onNative = ev => {
       S.held = !!ev.on;
       if(S.held){ R.stopScan(); if(S.feed) S.streamState = 'PAUSED'; }
       R.update(); R.syncBtns(); return;
+    case 'scan':                                               // serviciul a oprit scanarea (pauză, ◀ ▶ din notificare)
+      if(!ev.on && S.scan){ S.scan = null; R.update(); R.syncBtns(); } return;
     case 'receivers': case 'eibi': case 'measure':
       if(window.LROP_BAND) LROP_BAND.onNative(ev); return;
     case 'tune': {                                              // ◀ ▶ din notificare / Bluetooth

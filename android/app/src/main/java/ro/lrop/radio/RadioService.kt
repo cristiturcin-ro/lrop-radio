@@ -85,7 +85,7 @@ class RadioService : MediaSessionService() {
     override fun onDestroy() {
         Radio.log("SERVICE STOP")
         instance = null
-        h.removeCallbacks(gate)
+        h.removeCallbacks(gate); h.removeCallbacks(scanStep)
         reconnector.release()
         session?.release(); session = null
         player.release()
@@ -154,6 +154,28 @@ class RadioService : MediaSessionService() {
         Radio.log("CONNECT ${player.currentMediaItem?.mediaMetadata?.title}")
     }
 
+    // ---------------- SCAN (în serviciu: merge și cu ecranul blocat) ----------------
+    private var dwell = 0L
+    private val scanStep = object : Runnable {
+        override fun run() {
+            if (dwell <= 0 || !player.playWhenReady || player.mediaItemCount < 2) { dwell = 0; return }
+            fromPage {
+                reconnector.reset()
+                player.seekToNextMediaItem(); player.prepare()
+                Radio.index = player.currentMediaItemIndex
+            }
+            Radio.log("SCAN → ${player.currentMediaItem?.mediaMetadata?.title}")
+            Radio.emit(org.json.JSONObject().put("type", "tune").put("index", player.currentMediaItemIndex))
+            h.postDelayed(this, dwell)
+        }
+    }
+    fun scan(on: Boolean, dwellMs: Long) {
+        h.removeCallbacks(scanStep)
+        dwell = if (on) dwellMs else 0
+        if (on) h.postDelayed(scanStep, dwellMs)
+    }
+    private fun stopScan() { if (dwell > 0) { dwell = 0; h.removeCallbacks(scanStep); Radio.emit(org.json.JSONObject().put("type", "scan").put("on", false)) } }
+
     fun pause() = fromPage { player.playWhenReady = false; player.stop(); Radio.held = true }
 
     fun stopPlayback() = fromPage { player.playWhenReady = false; player.stop(); Radio.held = false }
@@ -194,6 +216,7 @@ class RadioService : MediaSessionService() {
             if (quiet > 0) return
             // pauză / play din notificare, Bluetooth, alt player, căști scoase
             Radio.held = !playWhenReady
+            if (!playWhenReady) stopScan()
             Radio.log(if (playWhenReady) "PLAY (din afară)" else "PAUZĂ (din afară, motiv $reason)")
             Radio.emit(org.json.JSONObject().put("type", "held").put("on", !playWhenReady))
             if (!playWhenReady) h.post { if (!player.playWhenReady) player.stop() }   // live: nu ținem conexiunea deschisă
@@ -207,6 +230,7 @@ class RadioService : MediaSessionService() {
             Radio.index = i
             reconnector.reset()
             if (quiet > 0) return
+            stopScan()                                   // ◀ ▶ din notificare oprește scanarea, ca pe radio
             Radio.log("CANAL ${mediaItem?.mediaMetadata?.title} (din notificare)")
             Radio.emit(org.json.JSONObject().put("type", "tune").put("index", i))
         }
