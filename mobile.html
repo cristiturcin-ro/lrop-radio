@@ -130,6 +130,15 @@ body{
 .foot{display:flex;justify-content:space-between;align-items:center;padding:0 6px;font:600 11px/1 "Barlow Condensed";letter-spacing:2px;color:#8b8d92}
 .foot a{color:var(--amber);text-decoration:none;letter-spacing:1px}
 
+/* ---------- jurnal (ține apăsat pe afișaj) ---------- */
+.logbox{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:rgba(10,8,4,.97);color:var(--lcd-on-1);
+  padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));font:17px/1.25 "VT323",monospace}
+.logbox.show{display:flex}
+.logbox .bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;font:700 13px/1 "Barlow Condensed";letter-spacing:1.5px;color:#cfcfcf}
+.logbox .bar span{flex:1}
+.logbox button{border:none;border-radius:6px;padding:9px 12px;background:#3a3c41;color:var(--amber);font:700 13px/1 "Barlow Condensed";letter-spacing:1px}
+.logbox pre{flex:1;margin:0;overflow:auto;white-space:pre-wrap;font:inherit;user-select:text;-webkit-user-select:text}
+
 @media (max-height:640px){ .top{height:72px} .btn{height:42px} .freq,.freq svg{height:48px} .freq .sub svg{height:22px} }
 </style>
 </head>
@@ -176,6 +185,11 @@ body{
   </div>
 </div>
 
+<div class="logbox" id="logbox">
+  <div class="bar"><span>JURNAL · cele mai noi sus</span><button id="logClear">ȘTERGE</button><button id="logClose">ÎNCHIDE</button></div>
+  <pre id="logText"></pre>
+</div>
+
 <audio id="stream" preload="none" playsinline></audio>
 
 <script src="channels.js"></script>
@@ -202,6 +216,16 @@ const store = {
   get(k,d){ try{ const v=localStorage.getItem('lropm.'+k); return v==null?d:JSON.parse(v);}catch(e){return d;} },
   set(k,v){ try{ localStorage.setItem('lropm.'+k, JSON.stringify(v)); }catch(e){} }
 };
+/* ---------- jurnal de diagnostic: ține apăsat pe afișaj (păstrat și după repornirea aplicației) ---------- */
+const DLOG = store.get('log', []);
+function dlog(m){
+  DLOG.push(new Date().toTimeString().slice(0,8)+'  '+m);
+  if(DLOG.length>150) DLOG.splice(0, DLOG.length-150);
+  store.set('log', DLOG);
+  const lb=document.getElementById('logbox'); if(lb && lb.classList.contains('show')) renderLog();
+}
+function renderLog(){ $('logText').textContent = DLOG.slice().reverse().join('\n') || '(gol)'; }
+dlog('LOAD'+(document.wasDiscarded?' (Android închisese pagina)':''));
 const S = {
   power:false, chMode:true, ch:store.get('ch',0), freq:0, step:25,
   vol:store.get('vol',.6), sql:store.get('sql',.15), light:2,
@@ -243,11 +267,17 @@ $('bars').innerHTML=Array.from({length:NB},(_,i)=>`<i style="height:${i<9?55:100
 const barEls=[...$('bars').children];
 
 /* ---------- audio ---------- */
-let ctx=null, noiseGain=null;
+let ctx=null, noiseGain=null, keepGain=null;
 function initNoise(){
   if(ctx) return;
   try{
     ctx=new (window.AudioContext||window.webkitAudioContext)();
+    ctx.onstatechange = () => dlog('AUDIOCTX ' + ctx.state);
+    // ton de 20 Hz, foarte încet: nu se aude (difuzorul nici nu-l poate reda), dar pentru Android pagina
+    // „cântă” tot timpul – și în pauzele de pe frecvență sau cu squelch închis – deci nu e înghețată în fundal
+    const osc=ctx.createOscillator(); osc.frequency.value=20;
+    keepGain=ctx.createGain(); keepGain.gain.value=0;
+    osc.connect(keepGain).connect(ctx.destination); osc.start();
     const buf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate), d=buf.getChannelData(0);
     for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     const src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
@@ -270,7 +300,16 @@ audio.addEventListener('pause', () => {
 // Chrome a reluat singur (ex. după un apel) → nu mai e pauză
 audio.addEventListener('play', () => { if(S.held && +audio.dataset.token===token){ S.held=false; update(); syncBtns(); } });
 // non-stop: repornește singur stream-ul dacă pică / se blochează (vezi keepalive.js)
-const keeper = KEEPALIVE.watch(audio, { active: () => S.power && !S.held && !!S.feed && !isSdr(S.feed), reconnect: () => { if(S.feed) connect(S.feed); } });
+const keeper = KEEPALIVE.watch(audio, { active: () => S.power && !S.held && !!S.feed && !isSdr(S.feed), reconnect: () => { if(S.feed) connect(S.feed); }, log: m => dlog(m) });
+// ce se întâmplă cu stream-ul și cu pagina (mai ales cu ecranul blocat)
+['waiting','stalled','playing','ended','pause'].forEach(e => audio.addEventListener(e, () => dlog(e.toUpperCase()+(document.hidden?'  · fundal':''))));
+audio.addEventListener('error', () => dlog('ERROR '+(audio.error ? audio.error.code : '?')+(document.hidden?'  · fundal':'')));
+document.addEventListener('visibilitychange', () => dlog(document.hidden ? '── ASCUNS / ECRAN BLOCAT' : '── VIZIBIL'));
+document.addEventListener('freeze', () => dlog('FREEZE: Chrome a înghețat pagina'));
+document.addEventListener('resume', () => dlog('RESUME: pagina a fost dezghețată'));
+addEventListener('online', () => dlog('ONLINE')); addEventListener('offline', () => dlog('OFFLINE'));
+let hb=Date.now();       // dacă timerele n-au rulat mult timp, pagina a fost oprită/frânată de sistem
+setInterval(() => { const n=Date.now(); if(n-hb>25000) dlog('JS OPRIT '+Math.round((n-hb)/1000)+' s'); hb=n; }, 10000);
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState==='visible' && S.power && ctx && ctx.state==='suspended') ctx.resume();
   update();
@@ -284,6 +323,7 @@ function connect(c){
     return;
   }
   token++; audio.dataset.token=token; S.streamState='CONNECT';
+  dlog('CONNECT '+(c.mount||c.name)+(document.hidden?'  · fundal':''));
   audio.src = c.url ? c.url : CFG.streamBase + c.mount + '?t=' + Date.now();   // LiveATC sau stream direct
   applyAudio();        // volumul final din prima clipă – fără mute (vezi levels / VOL_OK)
   const t=token;
@@ -293,6 +333,7 @@ function connect(c){
 // pauză / play – din notificarea de pe ecranul blocat, din pauzele sistemului sau din PWR
 function hold(on){
   if(!S.power) return;
+  dlog(on ? 'PAUZĂ' : 'PLAY');
   if(on){
     S.held=true; stopScan();
     if(isSdr(S.feed)) sdr.stop(); else if(!audio.paused) audio.pause();
@@ -357,6 +398,7 @@ function applyAudio(){
   audio.muted = web || (!VOL_OK && sv<=0 && !document.hidden);   // mute doar unde volume nu merge (iOS), și nu în fundal
   sdr.setVolume(web ? sv : 0);
   if(noiseGain) noiseGain.gain.setTargetAtTime(L.noiseVol, ctx.currentTime, .03);
+  if(keepGain) keepGain.gain.setTargetAtTime(S.power && !S.held ? .002 : 0, ctx.currentTime, .05);
   return L;
 }
 /* ---------- ecranul de blocare / notificarea media ---------- */
@@ -457,6 +499,7 @@ function step(d, force){
 function power(){
   if(S.power && S.held){ hold(false); return; }       // pe pauză: PWR pornește din nou sunetul
   S.power=!S.power;
+  dlog(S.power ? 'PWR ON' : 'PWR OFF');
   if(S.power){ initNoise(); if(ctx&&ctx.state==='suspended') ctx.resume(); flash('HELLO'); }
   else { stopScan(); S.mon=false; S.held=false; }
   update(); syncBtns();
@@ -487,7 +530,7 @@ function mode(){
 /* ---------- buttons ---------- */
 /* texte de ajutor: ține apăsat pe un buton (sau mouse-ul deasupra, pe desktop) */
 const HLP={
-  PWR:{t:'PORNIRE / OPRIRE', d:'Pornește radioul. Apoi alege canalul cu ◀ ▶. Cât timp e pornit, ecranul nu se stinge și stream-ul se reconectează singur dacă pică. Merge și cu telefonul blocat: pauză, play și canal din notificare. Pe pauză, PWR pornește din nou sunetul.'},
+  PWR:{t:'PORNIRE / OPRIRE', d:'Pornește radioul. Apoi alege canalul cu ◀ ▶. Cât timp e pornit, ecranul nu se stinge și stream-ul se reconectează singur dacă pică. Merge și cu telefonul blocat: pauză, play și canal din notificare. Pe pauză, PWR pornește din nou sunetul. Ține apăsat pe afișaj = jurnalul de funcționare.'},
   MON:{t:'MONITOR', d:'Deschide squelch-ul: auzi și fâșâitul de fond. Util ca să verifici că merge sunetul.'},
   LIGHT:{t:'LUMINĂ', d:'Trei trepte de luminozitate pentru afișaj.'},
   ARROW:{t:'CANAL ◀ ▶', d:'Canalul anterior / următor (în modul VFO: un pas de frecvență). Ține apăsat ca să derulezi repede. Poți și glisa pe afișaj.'},
@@ -570,6 +613,14 @@ HELP.attach($('volKnob'), HLP.VOL); HELP.attach($('sqlKnob'), HLP.SQL); HELP.att
 /* ---------- swipe pe display ---------- */
 let sx=null, sy=null;
 lcd.addEventListener('pointerdown',e=>{ sx=e.clientX; sy=e.clientY; });
+/* ține apăsat pe afișaj ~1 s = jurnalul de diagnostic */
+let lpT=null;
+lcd.addEventListener('pointerdown',()=>{ clearTimeout(lpT); lpT=setTimeout(()=>{ sx=null; renderLog(); $('logbox').classList.add('show'); },900); });
+lcd.addEventListener('pointermove',e=>{ if(sx!==null && Math.hypot(e.clientX-sx,e.clientY-sy)>12) clearTimeout(lpT); });
+['pointerup','pointercancel','pointerleave'].forEach(ev=>lcd.addEventListener(ev,()=>clearTimeout(lpT)));
+lcd.addEventListener('contextmenu',e=>e.preventDefault());
+$('logClose').addEventListener('click',()=>$('logbox').classList.remove('show'));
+$('logClear').addEventListener('click',()=>{ DLOG.length=0; store.set('log',DLOG); renderLog(); });
 lcd.addEventListener('pointerup',e=>{
   if(sx===null) return;
   const dx=e.clientX-sx, dy=e.clientY-sy; sx=null;

@@ -4,7 +4,7 @@
    KEEPALIVE.watch(audio, {active, reconnect}) – supraveghează stream-ul și îl repornește dacă:
      - dă eroare sau se termină (serverul a închis conexiunea),
      - s-a blocat (sunetul nu mai avansează ~20 s),
-     - nu pornește deloc în 60 s,
+     - stă în buffer > 12 s după ce a mers (sau nu pornește deloc în 30 s),
      - revine internetul după o cădere.
    Reîncercările se fac la 3, 6, 12… până la 30 s. */
 window.KEEPALIVE = (() => {
@@ -25,11 +25,11 @@ window.KEEPALIVE = (() => {
   }
 
   /* ---------- reconectare automată ---------- */
-  function watch(audio, {active, reconnect}){
+  function watch(audio, {active, reconnect, log}){
     let since = Date.now(), lastT = -1, sameFor = 0, backoff = 3000, retryT = null, liveSince = 0;
     const schedule = why => {
       if(retryT || !active()) return;
-      retryT = setTimeout(() => { retryT = null; if(active()){ since = Date.now(); lastT = -1; sameFor = 0; reconnect(why); } }, backoff);
+      retryT = setTimeout(() => { retryT = null; if(active()){ since = Date.now(); lastT = -1; sameFor = 0; log && log('RECONNECT ' + why); reconnect(why); } }, backoff);
       backoff = Math.min(backoff * 2, 30000);
     };
     audio.addEventListener('error',   () => { if(audio.getAttribute('src')) schedule('error'); });
@@ -47,7 +47,8 @@ window.KEEPALIVE = (() => {
         if(t === lastT){ sameFor += 5000; if(sameFor >= 20000){ sameFor = 0; schedule('frozen'); } }
         else sameFor = 0;
         lastT = t; since = Date.now();
-      } else if(Date.now() - since > 60000){ since = Date.now(); schedule('stuck'); }
+      // blocat în buffer: dacă a mers deja, 12 s ajung (un stream live nu-și revine singur); la prima pornire, 30 s
+      } else if(Date.now() - since > (liveSince ? 12000 : 30000)){ since = Date.now(); schedule('stuck'); }
     }, 5000);
     // reset() = canal nou ales de utilizator: o luăm de la capăt, cu reîncercări rapide
     return { reset(){ since = Date.now(); lastT = -1; sameFor = 0; clearTimeout(retryT); retryT = null; liveSince = 0; backoff = 3000; } };
