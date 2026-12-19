@@ -44,13 +44,16 @@ class KiwiPlayerTest {
     private val conns = AtomicInteger()
     private val timer = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var pauseUntil = 0L
+    /** eșantioane într-un pachet: 512 (PCM) sau 2048 (~170 ms, cum trimite KN6KEZ comprimat) */
+    @Volatile private var samples = 512
     private lateinit var player: ExoPlayer
 
     private fun snd(): ByteArray {
-        val b = ByteArray(10 + 512 * 2)
+        val n = samples
+        val b = ByteArray(10 + n * 2)
         "SND".toByteArray().copyInto(b)
         b[8] = 0x04; b[9] = 0xB0.toByte()
-        for (k in 0 until 512) { val v = ((k % 24) - 12) * 500; b[10 + 2 * k] = (v shr 8).toByte(); b[11 + 2 * k] = v.toByte() }
+        for (k in 0 until n) { val v = ((k % 24) - 12) * 500; b[10 + 2 * k] = (v shr 8).toByte(); b[11 + 2 * k] = v.toByte() }
         return b
     }
 
@@ -59,10 +62,13 @@ class KiwiPlayerTest {
             conns.incrementAndGet()
             webSocket.send("MSG version_maj=1 version_min=560".toByteArray().toByteString())
             webSocket.send("MSG sample_rate=12000.000".toByteArray().toByteString())
-            // 512 eșantioane la 12 kHz = 42,7 ms; uneori rețeaua „tace” (pauseUntil)
+            // un pachet la fiecare samples/12000 s; când rețeaua „tace” (pauseUntil), pachetele se adună
+            // și sosesc apoi toate odată, ca pe TCP
+            var held = 0
             timer.scheduleAtFixedRate({
-                if (System.currentTimeMillis() >= pauseUntil) webSocket.send(snd().toByteString())
-            }, 20, 42_667, TimeUnit.MICROSECONDS)
+                if (System.currentTimeMillis() < pauseUntil) held++
+                else { repeat(held + 1) { webSocket.send(snd().toByteString()) }; held = 0 }
+            }, 20, samples * 1_000_000L / 12000, TimeUnit.MICROSECONDS)
         }
     })
 
@@ -116,19 +122,51 @@ class KiwiPlayerTest {
         player.stop()
     }
 
+    /** ca ExoPlayer: citește cât de repede poate; întoarce câte ms de sunet a primit în ms de ceas */
+    private fun greedy(s: KiwiSession, g: Int, ms: Long): Long {
+        val buf = ByteArray(4096); var bytes = 0L
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < ms) bytes += s.read(buf, 0, buf.size, g).coerceAtLeast(0)
+        return bytes / 2 * 1000 / 12000
+    }
+
+    @Test fun big_packets_get_no_invented_silence() {
+        // clipul 3: pachete de 170 ms → v1.0.13 băga 100 ms de liniște după fiecare
+        samples = 2048
+        val (s, g) = KiwiTuner.acquire(5955.0, "am")
+        val got = greedy(s, g, 3000)
+        println("PACHETE 170 ms: $got ms de sunet în 3000 ms, umpleri ${s.gaps}")
+        assertEquals("liniște inventată între pachete", 0, s.gaps)
+        KiwiTuner.release(s)
+    }
+
+    @Test fun burst_after_gap_keeps_latency_low() {
+        val (s, g) = KiwiTuner.acquire(5955.0, "am")
+        greedy(s, g, 500)
+        pauseUntil = System.currentTimeMillis() + 2000
+        greedy(s, g, 3500)                                  // golul de 2 s, apoi rafala de 2 s de sunet
+        val lead = s.aheadMs(g)
+        println("DUPĂ RAFALĂ: avans ${lead} ms, umpleri ${s.gaps}")
+        assertTrue("latența a rămas $lead ms", lead in 0..1600)
+        KiwiTuner.release(s)
+    }
+
     @Test fun network_gap_is_filled_in_real_time() {
         // (Robolectric nu cântă în timp real, deci golul îl măsurăm direct pe sursa de date)
         val (s, g) = KiwiTuner.acquire(5955.0, "am")
         val buf = ByteArray(4096)
         var t0 = System.currentTimeMillis()
-        while (System.currentTimeMillis() - t0 < 500) s.read(buf, 0, buf.size, g)      // pornit, coada golită
+        while (System.currentTimeMillis() - t0 < 1500) s.read(buf, 0, buf.size, g)     // playerul a pornit
         pauseUntil = System.currentTimeMillis() + 1000
         t0 = System.currentTimeMillis()
-        var bytes = 0L
-        while (System.currentTimeMillis() - t0 < 1000) bytes += s.read(buf, 0, buf.size, g).coerceAtLeast(0)
-        val ms = bytes / 2 * 1000 / 12000
-        println("GOL 1000 ms → $ms ms de sunet, umpleri ${s.gaps}")
-        assertTrue("în golul de 1 s sursa a dat doar $ms ms", ms in 850..1300)
+        var minAhead = Long.MAX_VALUE
+        while (System.currentTimeMillis() - t0 < 1500) {
+            s.read(buf, 0, buf.size, g)
+            minAhead = minOf(minAhead, s.aheadMs(g))
+        }
+        println("GOL 1000 ms → minim ${minAhead} ms de sunet în fața playerului, umpleri ${s.gaps}")
+        assertTrue("playerul a rămas fără sunet (minim $minAhead ms)", minAhead > 50)
+        assertTrue("golul nu s-a umplut", s.gaps > 0)
         KiwiTuner.release(s)
     }
 }

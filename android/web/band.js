@@ -22,7 +22,7 @@ let sched = [];                       // tot programul EiBi din benzile scalei
 let stations = [];                    // ce e în eter acum (obiecte-canal, stabile între reîmprospătări)
 const objs = new Map();               // cheie → obiect-canal (S.feed rămâne același obiect)
 let measured = null;                  // etapa 5: Map f → dB peste zgomot (null = încă nemăsurat)
-const HEARD_DB = 10;
+const HEARD_DB = 15;                  // „se aude” = sună curat, nu doar se ghicește prin zgomot
 const mem = store.get('bandmem', { AIR:null, SW:null });
 
 /* ---------------- lista de posturi SW ---------------- */
@@ -222,9 +222,11 @@ function drawDial(){
     for(const c of [...here].sort((a, b) => prio(b) - prio(a))){
       const cx = x(c.f), half = c.city.length * 2.55 + 3;
       const a = Math.max(half, Math.min(w - half, cx));
+      // același oraș deja scris aproape (ex. PEKIN pe 5 frecvențe vecine): o singură etichetă, linioarele rămân
+      if(c !== S.feed && placed.flat().some(([p, h, city]) => city === c.city && Math.abs(p - a) < 70)) continue;
       const lv = placed.findIndex(l => !l.some(([p, h]) => Math.abs(p - a) < h + half));
       if(lv < 0) continue;
-      placed[lv].push([a, half]);
+      placed[lv].push([a, half, c.city]);
       const now = S.feed === c;
       html += `<span class="lb${heard(c) ? ' lit' : ''}${now ? ' now' : ''}" style="left:${a.toFixed(1)}px;bottom:${4 + lv * 12}px">${c.city}</span>`;
     }
