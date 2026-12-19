@@ -196,7 +196,7 @@ body{
 <script src="sdr.js"></script>
 <script src="help.js"></script>
 <script src="keepalive.js"></script>
-<script>if(window.LropNative) document.write('<script src="app-bridge.js"><\/script>');   /* doar în aplicația Android */</script>
+<script>if(window.LropNative) document.write('<script src="app-channels.js"><\/script><script src="app-bridge.js"><\/script>');   /* doar în aplicația Android */</script>
 <script>if('serviceWorker' in navigator && !window.LropNative) addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script>
 (() => {
@@ -208,6 +208,7 @@ const bandIdx = f => BANDS.findIndex(b => f>=b.lo && f<=b.hi);
 const curBand = () => BANDS[Math.max(0,bandIdx(S.freq))];
 const sdr = new SDR.KiwiPlayer();
 const APP = window.LROP_APP || null;   // aplicația Android (android/web/app-bridge.js): sunetul îl redă partea nativă
+const SDRX = APP ? APP.sdr : sdr;      // de unde vin nivelul (dbm) și numele receptorului SDR
 const isSdr = c => !!(c && c.rx);
 const $ = id => document.getElementById(id);
 const audio = $('stream'), lcd = $('lcd');
@@ -385,7 +386,7 @@ function signal(){
 function levels(){
   const sig=signal(), live=S.streamState==='LIVE', web=isSdr(S.feed);
   // nivelul pe care îl are semnalul când stream-ul curge (pentru squelch-ul stream-ului)
-  const rxLvl = sig<=0 ? .04 : (web && live && sdr.dbm!=null) ? Math.max(.04, SDR.meter(sdr.dbm, 8.5, 15.2, NB)*(.55+.45*sig)) : .45+.4*sig;
+  const rxLvl = sig<=0 ? .04 : (web && live && SDRX.dbm!=null) ? Math.max(.04, SDR.meter(SDRX.dbm, 8.5, 15.2, NB)*(.55+.45*sig)) : .45+.4*sig;
   const sLvl = live ? rxLvl : .04;                       // ce arată S-metrul acum
   const gate = lvl => S.mon || S.sql<.03 || lvl > S.sql*.9;
   const open = gate(sLvl);
@@ -399,7 +400,7 @@ function levels(){
 }
 function applyAudio(){
   const L=levels();
-  if(APP){ APP.levels(Math.min(1,L.streamVol), L.noiseVol); return L; }
+  if(APP){ APP.levels(L); return L; }
   const web = isSdr(S.feed), sv = Math.min(1,L.streamVol);
   audio.volume = web ? 0 : sv;
   audio.muted = web || (!VOL_OK && sv<=0 && !document.hidden);   // mute doar unde volume nu merge (iOS), și nu în fundal
@@ -459,7 +460,7 @@ function update(){
   if(S.flash) st=S.flash;
   else if(S.held) st='PAUSED  PWR = PLAY';
   else if(fb) st = S.streamState==='WEB ONLY' ? 'BROWSER ONLY' : S.streamState;
-  else if(S.feed) st = S.streamState==='LIVE' ? (isSdr(S.feed) ? 'KIWI '+(sdr.rx?sdr.rx.name:'') : S.feed.url ? (S.feed.source||'STREAM').toUpperCase() : 'LIVEATC '+S.feed.mount.toUpperCase()) : S.streamState+'...';
+  else if(S.feed) st = S.streamState==='LIVE' ? (isSdr(S.feed) ? 'KIWI '+(SDRX.rx?SDRX.rx.name:'') : S.feed.url ? (S.feed.source||'STREAM').toUpperCase() : 'LIVEATC '+S.feed.mount.toUpperCase()) : S.streamState+'...';
   else st = S.mon ? 'MONITOR' : 'NO SIGNAL';
   $('status').textContent=st;
   sdrBtn.classList.toggle('show', fb && !S.flash);

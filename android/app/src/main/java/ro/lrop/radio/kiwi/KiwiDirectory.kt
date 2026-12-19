@@ -1,0 +1,165 @@
+package ro.lrop.radio.kiwi
+
+import android.content.Context
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import ro.lrop.radio.Radio
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class KiwiRx(
+    val url: String, val name: String, val lat: Double, val lon: Double,
+    val users: Int, val max: Int, val snr: Int, val loHz: Long = 0, val hiHz: Long = 30_000_000,
+) {
+    val id get() = url.removePrefix("http://").removePrefix("https://").trimEnd('/')
+    val distKm get() = KiwiDirectory.distKm(lat, lon)
+    fun covers(fKhz: Double) = fKhz * 1000 in loHz.toDouble()..hiHz.toDouble()
+}
+
+/**
+ * Receptoarele KiwiSDR publice din Europa (lista de pe kiwisdr.com, cu rezervă rx.linkfanel.net),
+ * păstrată în cache 6 ore. Ordinea de încercare: receptorul fixat de tine → ultimul care a mers →
+ * restul, după loc liber, SNR și distanța față de București. Cele ocupate stau deoparte 10 minute.
+ */
+object KiwiDirectory {
+    private const val HOME_LAT = 44.43; private const val HOME_LON = 26.10      // București
+    private val SOURCES = listOf("http://kiwisdr.com/public/", "http://rx.linkfanel.net/kiwisdr_com.js")
+    private const val MAX_AGE = 6 * 3600_000L
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS).build()
+
+    @Volatile private var list: List<KiwiRx> = emptyList()
+    @Volatile private var loadedAt = 0L
+    private val busyUntil = HashMap<String, Long>()
+    @Volatile var lastGood: String? = null
+    private var appCtx: Context? = null
+
+    fun init(ctx: Context) {
+        appCtx = ctx.applicationContext
+        lastGood = prefs()?.getString("kiwi_last", null)
+    }
+
+    private fun prefs() = appCtx?.getSharedPreferences("kiwi", Context.MODE_PRIVATE)
+    var pinned: String?
+        get() = prefs()?.getString("kiwi_pin", null)
+        set(v) { prefs()?.edit()?.putString("kiwi_pin", v)?.apply() }
+
+    fun markGood(rx: KiwiRx) { lastGood = rx.id; prefs()?.edit()?.putString("kiwi_last", rx.id)?.apply() }
+    fun markBusy(rx: KiwiRx) = synchronized(busyUntil) { busyUntil[rx.id] = System.currentTimeMillis() + 10 * 60_000 }
+    private fun isBusy(rx: KiwiRx) = synchronized(busyUntil) { (busyUntil[rx.id] ?: 0) > System.currentTimeMillis() }
+
+    /** blochează (rețea) – doar de pe firele de încărcare ale playerului */
+    fun all(): List<KiwiRx> {
+        if (list.isEmpty() || System.currentTimeMillis() - loadedAt > MAX_AGE) refresh()
+        return list
+    }
+
+    @Synchronized private fun refresh() {
+        if (list.isNotEmpty() && System.currentTimeMillis() - loadedAt < MAX_AGE) return
+        val cache = appCtx?.let { File(it.filesDir, "kiwi_list.txt") }
+        for (src in SOURCES) {
+            val body = runCatching {
+                http.newCall(Request.Builder().url(src).header("User-Agent", "LROP-Radio").build()).execute()
+                    .use { if (it.isSuccessful) it.body?.string() else null }
+            }.getOrNull() ?: continue
+            val parsed = europe(parse(body))
+            if (parsed.isNotEmpty()) {
+                list = parsed; loadedAt = System.currentTimeMillis()
+                runCatching { cache?.writeText(body) }
+                Radio.log("KIWI listă: ${parsed.size} receptoare în Europa ($src)")
+                return
+            }
+        }
+        if (list.isEmpty() && cache?.exists() == true) {
+            list = europe(parse(cache.readText())); loadedAt = System.currentTimeMillis() - MAX_AGE + 600_000   // reîncearcă în 10 min
+            Radio.log("KIWI listă din cache: ${list.size} receptoare")
+        }
+        if (list.isEmpty()) Radio.log("KIWI: nu am putut lua lista de receptoare")
+    }
+
+    fun candidates(fKhz: Double, n: Int = 5): List<KiwiRx> {
+        val l = all().filter { it.covers(fKhz) }
+        val pin = pinned?.let { p -> l.find { it.id == p } }
+        val good = lastGood?.let { g -> l.find { it.id == g } }
+        val rest = l.filter { it.users < it.max && !isBusy(it) }.sortedByDescending { score(it) }
+        return (listOfNotNull(pin, good) + rest).distinctBy { it.id }.take(n)
+    }
+
+    fun score(r: KiwiRx) = r.snr - r.distKm / 300.0 + (r.max - r.users) * 0.5
+
+    /** pentru lista de ales (apăsare lungă pe BAND) */
+    fun toJson(): String {
+        val pin = pinned
+        return JSONArray(list.sortedBy { it.distKm }.map {
+            JSONObject().put("id", it.id).put("name", it.name).put("users", it.users).put("max", it.max)
+                .put("snr", it.snr).put("km", it.distKm.toInt()).put("pinned", it.id == pin).put("good", it.id == lastGood)
+        }).toString()
+    }
+
+    fun europe(l: List<KiwiRx>) = l.filter { it.lat in 34.0..72.0 && it.lon in -25.0..45.0 }
+
+    fun distKm(lat: Double, lon: Double): Double {
+        val r = Math.PI / 180
+        val a = sin((lat - HOME_LAT) * r / 2).pow(2) + cos(HOME_LAT * r) * cos(lat * r) * sin((lon - HOME_LON) * r / 2).pow(2)
+        return 2 * 6371 * asin(sqrt(a))
+    }
+
+    // ---------------- parsere (toleranți: lista își mai schimbă formatul) ----------------
+
+    fun parse(body: String): List<KiwiRx> =
+        if (body.contains("<!--")) parseHtml(body) else parseJs(body)
+
+    /** kiwisdr.com/public: blocuri cu un link și comentarii „<!-- cheie=valoare -->” */
+    fun parseHtml(body: String): List<KiwiRx> {
+        val out = ArrayList<KiwiRx>()
+        val blocks = body.split(Regex("<div[^>]*class=['\"][^'\"]*cl-entry", RegexOption.IGNORE_CASE)).drop(1)
+        for (b in blocks) {
+            val kv = HashMap<String, String>()
+            Regex("<!--\\s*([a-zA-Z_]+)\\s*=\\s*(.*?)\\s*-->").findAll(b).forEach { kv[it.groupValues[1].lowercase()] = it.groupValues[2] }
+            val href = Regex("href=['\"](https?://[^'\"]+)['\"]").find(b)?.groupValues?.get(1)
+            kv.putIfAbsent("url", href ?: continue)
+            build(kv)?.let(out::add)
+        }
+        return out
+    }
+
+    /** rx.linkfanel.net/kiwisdr_com.js: „var kiwisdr_com = [ {…}, … ];” */
+    fun parseJs(body: String): List<KiwiRx> {
+        val a = body.indexOf('['); val z = body.lastIndexOf(']')
+        if (a < 0 || z <= a) return emptyList()
+        val arr = runCatching { JSONArray(body.substring(a, z + 1)) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val kv = HashMap<String, String>()
+            o.keys().forEach { k -> kv[k.lowercase()] = o.opt(k)?.toString() ?: "" }
+            build(kv)
+        }
+    }
+
+    private fun build(kv: Map<String, String>): KiwiRx? {
+        val url = kv["url"]?.trim() ?: return null
+        if (kv["offline"].equals("yes", true)) return null
+        val st = kv["status"]?.lowercase()
+        if (st != null && st != "active" && st != "") return null
+        val gps = Regex("-?\\d+(?:\\.\\d+)?").findAll(kv["gps"] ?: return null).map { it.value.toDouble() }.toList()
+        if (gps.size < 2) return null
+        val num = { k: String -> Regex("-?\\d+").find(kv[k] ?: "")?.value?.toIntOrNull() }
+        val bands = Regex("(\\d+)\\s*-\\s*(\\d+)").find(kv["bands"] ?: "")
+        return KiwiRx(
+            url = url, name = (kv["name"] ?: url).replace(Regex("<[^>]+>"), "").trim().take(80),
+            lat = gps[0], lon = gps[1],
+            users = num("users") ?: 0, max = num("users_max") ?: 4, snr = num("snr") ?: 0,
+            loHz = bands?.groupValues?.get(1)?.toLongOrNull() ?: 0,
+            hiHz = bands?.groupValues?.get(2)?.toLongOrNull() ?: 30_000_000,
+        )
+    }
+}

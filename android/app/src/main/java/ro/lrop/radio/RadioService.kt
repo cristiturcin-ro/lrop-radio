@@ -69,6 +69,8 @@ class RadioService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, shown).setSessionActivity(open).build()
+        ro.lrop.radio.kiwi.KiwiDirectory.init(this)
+        h.post(gate)
         instance = this
         Radio.log("SERVICE START")
     }
@@ -83,6 +85,7 @@ class RadioService : MediaSessionService() {
     override fun onDestroy() {
         Radio.log("SERVICE STOP")
         instance = null
+        h.removeCallbacks(gate)
         reconnector.release()
         session?.release(); session = null
         player.release()
@@ -107,7 +110,10 @@ class RadioService : MediaSessionService() {
                 .setStation(o.optString("name"))
                 .setIsPlayable(true)
             artwork?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
-            MediaItem.Builder().setMediaId(i.toString()).setUri(Uri.parse(o.getString("url"))).setMediaMetadata(md.build()).build()
+            val url = o.getString("url")
+            MediaItem.Builder().setMediaId(i.toString()).setUri(Uri.parse(url)).setMediaMetadata(md.build())
+                .apply { if (url.startsWith("kiwi:")) setMimeType(androidx.media3.common.MimeTypes.AUDIO_WAV) }
+                .build()
         }
         val wasPlaying = player.playWhenReady
         fromPage {
@@ -141,7 +147,29 @@ class RadioService : MediaSessionService() {
         playlistSig = null; Radio.held = false; Radio.index = -1
     }
 
-    fun setVolume(v: Float) { player.volume = v.coerceIn(0f, 1f) }
+    // ---------------- volum + squelch ----------------
+    // Pe SDR squelch-ul se face aici, după nivelul real al receptorului, ca să meargă și cu ecranul blocat
+    // (pagina e atunci oprită). Pragul vine în unitățile S-metrului din pagină (0..1); -1 = deschis (MON).
+    private var baseVol = 1f
+    private var sql = -1.0
+    private var openUntil = 0L
+    private val gate = object : Runnable {
+        override fun run() { applyGate(); h.postDelayed(this, 100) }
+    }
+
+    fun setLevels(v: Float, squelch: Double) { baseVol = v.coerceIn(0f, 1f); sql = squelch; applyGate() }
+
+    private fun applyGate() {
+        val kiwi = player.currentMediaItem?.localConfiguration?.uri?.scheme == "kiwi"
+        var open = true
+        if (kiwi && sql >= 0) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (ro.lrop.radio.kiwi.KiwiDecoder.meter(Radio.dbm) > sql * 0.9) openUntil = now + 400
+            open = now < openUntil
+        }
+        val v = if (open) baseVol else 0f
+        if (player.volume != v) player.volume = v
+    }
 
     // ---------------- ce se întâmplă cu playerul ----------------
 

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fullscreen()
+        ro.lrop.radio.kiwi.KiwiDirectory.init(this)
 
         WebView.setWebContentsDebuggingEnabled(true)        // chrome://inspect pe laptop, cu telefonul pe USB
         web = WebView(this).apply {

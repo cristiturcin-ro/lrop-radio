@@ -25,10 +25,17 @@ class Bridge(private val act: MainActivity) {
     @JavascriptInterface fun pause() = svc { pause() }
     @JavascriptInterface fun stop() = svc { stopPlayback() }
     @JavascriptInterface fun powerOff() = svc { powerOff() }
-    @JavascriptInterface fun setVolume(v: Float) = svc { setVolume(v) }
+    @JavascriptInterface fun setLevels(v: Float, squelch: Double) = svc { setLevels(v, squelch) }
     @JavascriptInterface fun setNoise(v: Float) = act.noise.setGain(v)
 
     @JavascriptInterface fun status(): String = Radio.status()
+    @JavascriptInterface fun dbm(): Double = Radio.dbm ?: -999.0
+    @JavascriptInterface fun rxName(): String = Radio.rx ?: ""
+
+    /** receptoarele KiwiSDR din Europa (JSON); citirea listei poate dura – o face pe alt fir */
+    @JavascriptInterface fun receivers(): String = ro.lrop.radio.kiwi.KiwiDirectory.toJson()
+    @JavascriptInterface fun loadReceivers() { Thread { ro.lrop.radio.kiwi.KiwiDirectory.all(); Radio.emit(org.json.JSONObject().put("type", "receivers")) }.start() }
+    @JavascriptInterface fun pinReceiver(id: String) { ro.lrop.radio.kiwi.KiwiDirectory.pinned = id.ifEmpty { null }; Radio.log("KIWI fixat: ${id.ifEmpty { "automat" }}") }
     @JavascriptInterface fun drainLog(): String = JSONArray(Radio.drainLog()).toString()
     @JavascriptInterface fun log(m: String) = Radio.log("[pagină] $m")
 }

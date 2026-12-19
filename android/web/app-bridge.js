@@ -9,11 +9,13 @@ const N = window.LropNative;
 const CFG = window.RADIO_CONFIG;
 let R = null;              // interiorul radioului, dat de mobile.html la init
 let list = [];             // posturile trimise nativului (◀ ▶ din notificare merg prin ele)
-let lastVol = -1, lastNoise = -1;
+let lastVol = -1, lastNoise = -1, lastSq = null;
 
 const freqTxt = f => f >= 30000 ? (f/1000).toFixed(3) + ' MHz' : f + ' kHz';
-const urlOf = c => c.url || (c.mount ? CFG.streamBase + c.mount : null);
-const album = c => (c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
+// sursa fiecărui canal: stream direct, LiveATC, sau receptor KiwiSDR ales de partea nativă (kiwi://)
+const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}`
+                 : c.url || (c.mount ? CFG.streamBase + c.mount : null);
+const album = c => (c.rx ? 'KiwiSDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 
 function setPlaylist(chs){
   list = chs.filter(urlOf);
@@ -22,6 +24,11 @@ function setPlaylist(chs){
 
 window.LROP_APP = {
   version: N.version(),
+  // nivelul și numele receptorului SDR curent (pentru S-metru și afișaj)
+  sdr: {
+    get dbm(){ const d = N.dbm(); return d < -900 ? null : d; },
+    get rx(){ const n = N.rxName(); return n ? { name:n } : null; },
+  },
   connect(c){
     const i = list.indexOf(c);
     if(i < 0){ R && R.dlog('APP: canal fără sursă ' + c.name); return; }
@@ -29,8 +36,15 @@ window.LROP_APP = {
   },
   disconnect(){ if(R && !R.S.power) N.powerOff(); else N.stop(); },
   hold(){ N.pause(); },
-  levels(v, n){
-    if(Math.abs(v - lastVol) > .004 || (v === 0) !== (lastVol === 0)){ lastVol = v; N.setVolume(v); }
+  // volumul (VOL² × cât de bine e acordat) + pragul squelch-ului; pe SDR squelch-ul îl face nativul,
+  // după nivelul real, ca să meargă și cu ecranul blocat
+  levels(L){
+    if(!R) return;                       // prima desenare a paginii, înainte de init
+    const S = R.S, web = R.isSdr(S.feed);
+    const v = web ? (S.power && !S.held && L.sig > 0 ? S.vol * S.vol * L.sig : 0) : Math.min(1, L.streamVol);
+    const sq = (!web || S.mon || S.sql < .03) ? -1 : S.sql;
+    const n = L.noiseVol;
+    if(Math.abs(v - lastVol) > .004 || (v === 0) !== (lastVol === 0) || sq !== lastSq){ lastVol = v; lastSq = sq; N.setLevels(v, sq); }
     if(Math.abs(n - lastNoise) > .002 || (n === 0) !== (lastNoise === 0)){ lastNoise = n; N.setNoise(n); }
   },
   init(api){
