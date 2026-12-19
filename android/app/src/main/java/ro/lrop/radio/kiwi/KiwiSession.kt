@@ -72,6 +72,7 @@ class KiwiSession(
             gen++
             freqKhz = f; mode = m
             q.clear(); cur = null; curPos = 0        // nimic din postul vechi
+            t0 = 0L; produced = 0L                   // ceasul redării pornește din nou
         }
         tune()
         send("SET keepalive")
@@ -82,6 +83,23 @@ class KiwiSession(
     @Volatile var gen = 0; private set
     private val rl = Object()
 
+    // Ceasul redării, pe acord: când s-a dat primul sunet și câte eșantioane s-au dat de atunci.
+    // ExoPlayer citește cât de repede poate (nu în ritmul redării), deci golurile se judecă după
+    // cât sunet are playerul în față, nu după cât a așteptat cititorul.
+    private var t0 = 0L
+    private var produced = 0L
+
+    /** cât sunet are playerul în față (ms), ca limită de jos: dat − redat de când a pornit playerul */
+    fun aheadMs(g: Int = gen): Long = synchronized(rl) {
+        // playerul începe să cânte abia după ce are PLAYER_START_MS în buffer → are cu atât mai mult în față
+        if (g != gen || t0 == 0L) 0L else produced * 1000 / rateOr() - (System.currentTimeMillis() - t0 - PLAYER_START_MS)
+    }
+
+    /** a trecut START_MS de la primul sunet: playerul cântă (pornește de la 0,5 s în buffer) */
+    private fun started(g: Int) = synchronized(rl) { g == gen && t0 != 0L && System.currentTimeMillis() - t0 > START_MS }
+
+    private fun rateOr() = (if (rate > 0) rate else 12000.0).toLong()
+
     /** -1 = conexiunea s-a închis (receptorul a oprit sesiunea, limită de timp etc.) sau postul s-a schimbat */
     fun read(buf: ByteArray, off: Int, len: Int, g: Int = gen): Int {
         while (true) {
@@ -91,13 +109,26 @@ class KiwiSession(
                 if (c != null && curPos < c.size) {
                     val n = minOf(len, c.size - curPos)
                     System.arraycopy(c, curPos, buf, off, n); curPos += n
+                    if (t0 == 0L) t0 = System.currentTimeMillis()
+                    produced += n / 2
                     return n
                 }
             }
             if (closed && q.isEmpty()) return -1
-            val next = q.poll(GAP_MS, TimeUnit.MILLISECONDS)
-                ?: if (failure != null || closed) return -1
-                   else ByteArray(fill()).also { gaps++ }          // gol de rețea: liniște, nu rebuffer
+            // așteptăm pachetul cât timp playerul mai are sunet în față (peste LOW_MS)
+            val wait = (aheadMs(g) - LOW_MS).coerceIn(GAP_MS, MAX_WAIT_MS)
+            val got = q.poll(wait, TimeUnit.MILLISECONDS)
+            val next = when {
+                got != null -> {
+                    // după un gol vine rafala: dacă playerul are deja prea mult în față, sărim ce e vechi
+                    if (aheadMs(g) > MAX_AHEAD_MS) { dropped++; continue }
+                    got
+                }
+                failure != null || closed -> return -1
+                aheadMs(g) > LOW_MS -> continue                 // încă e sunet în față: mai așteptăm
+                !started(g) -> continue                          // playerul încă adună buffer: nu cântă nimic
+                else -> ByteArray(fill()).also { gaps++ }       // gol real: liniște, nu rebuffer
+            }
             synchronized(rl) {
                 if (g != gen) return -1
                 cur = next; curPos = 0
@@ -105,11 +136,12 @@ class KiwiSession(
         }
     }
 
-    /** liniște cât am așteptat (GAP_MS), ca playerul să rămână în timp real */
-    private fun fill() = (Math.round((if (rate > 0) rate else 12000.0) * GAP_MS / 1000.0).toInt()) * 2
+    /** liniște de GAP_MS (număr par de octeți) */
+    private fun fill() = (Math.round(rateOr() * GAP_MS / 1000.0).toInt()) * 2
 
-    /** câte goluri am umplut (jurnal / teste) */
+    /** câte goluri am umplut / câte pachete am sărit (jurnal, teste) */
     @Volatile var gaps = 0; private set
+    @Volatile var dropped = 0; private set
 
     fun close() {
         closed = true
@@ -197,6 +229,14 @@ class KiwiSession(
 
     companion object {
         const val GAP_MS = 100L
+        /** sub atât sunet în față, un gol de rețea se umple cu liniște */
+        const val LOW_MS = 250L
+        /** peste atât (după o rafală), pachetele vechi se sar: radioul rămâne „live” */
+        const val MAX_AHEAD_MS = 1500L
+        private const val MAX_WAIT_MS = 1000L
+        private const val START_MS = 1000L
+        /** = bufferForPlaybackMs din RadioService: de la cât buffer pornește ExoPlayer */
+        const val PLAYER_START_MS = 500L
         const val MAX_LAG_S = 1.5
 
         /**
