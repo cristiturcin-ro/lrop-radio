@@ -44,8 +44,14 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
             System.arraycopy(header, hPos, buffer, offset, n); hPos += n
             bytesTransferred(n); return n
         }
-        val n = session?.read(buffer, offset, length, gen) ?: -1
-        if (n < 0) return C.RESULT_END_OF_INPUT
+        val s = session ?: return C.RESULT_END_OF_INPUT
+        val n = s.read(buffer, offset, length, gen)
+        if (n < 0) {
+            if (s.gen != gen) return C.RESULT_END_OF_INPUT       // alt post a preluat conexiunea: sursa asta s-a terminat
+            // receptorul a căzut: eroare, nu „sfârșit” – altfel ExoPlayer trece singur pe postul următor din listă;
+            // la eroare, Reconnector reia același post (KiwiTuner alege din nou receptorul)
+            throw IOException("kiwi ${s.rx.name}: ${s.why}")
+        }
         bytesTransferred(n)
         return n
     }

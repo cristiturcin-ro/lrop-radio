@@ -46,6 +46,8 @@ class KiwiPlayerTest {
     @Volatile private var pauseUntil = 0L
     /** eșantioane într-un pachet: 512 (PCM) sau 2048 (~170 ms, cum trimite KN6KEZ comprimat) */
     @Volatile private var samples = 512
+    /** > 0: receptorul închide prima conexiune după atâtea ms (limită de timp, „prea mulți”…) */
+    @Volatile private var closeFirstAfter = 0L
     private lateinit var player: ExoPlayer
 
     private fun snd(): ByteArray {
@@ -59,7 +61,8 @@ class KiwiPlayerTest {
 
     private fun kiwi() = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            conns.incrementAndGet()
+            val nr = conns.incrementAndGet()
+            if (nr == 1 && closeFirstAfter > 0) timer.schedule({ webSocket.close(1000, "bye") }, closeFirstAfter, TimeUnit.MILLISECONDS)
             webSocket.send("MSG version_maj=1 version_min=560".toByteArray().toByteString())
             webSocket.send("MSG sample_rate=12000.000".toByteArray().toByteString())
             // un pachet la fiecare samples/12000 s; când rețeaua „tace” (pauseUntil), pachetele se adună
@@ -87,6 +90,7 @@ class KiwiPlayerTest {
             MediaItem.Builder().setUri(Uri.parse("kiwi://sdr?f=$it&m=am")).setMimeType(MimeTypes.AUDIO_WAV).build()
         }
         player.setMediaItems(items)
+        player.repeatMode = Player.REPEAT_MODE_ALL           // ca în RadioService
     }
 
     @After fun tearDown() {
@@ -168,5 +172,21 @@ class KiwiPlayerTest {
         assertTrue("playerul a rămas fără sunet (minim $minAhead ms)", minAhead > 50)
         assertTrue("golul nu s-a umplut", s.gaps > 0)
         KiwiTuner.release(s)
+    }
+
+    @Test fun dropped_connection_stays_on_same_station() {
+        // clipul 4: receptorul închidea conexiunea și ExoPlayer trecea singur pe postul următor
+        closeFirstAfter = 2000
+        player.playWhenReady = true; player.prepare()
+        assertTrue(until(8000) { ready } >= 0)
+        until(15000) { player.playerError != null || player.currentMediaItemIndex != 0 }
+        println("DUPĂ ÎNCHIDERE: post ${player.currentMediaItemIndex}, stare ${player.playbackState}, eroare ${player.playerError?.message}")
+        assertEquals("playerul a plecat singur pe alt post", 0, player.currentMediaItemIndex)
+        // ce face Reconnector la eroare: același post, din nou
+        player.prepare()
+        assertTrue("nu s-a reconectat", until(8000) { ready } >= 0)
+        assertEquals(0, player.currentMediaItemIndex)
+        assertEquals(2, conns.get())
+        player.stop()
     }
 }

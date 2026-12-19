@@ -21,8 +21,10 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
   (cel mai apropiat, cele mai bune din estul și centrul Europei, 1–2 din vest). Fiecare post se ascultă
   de pe receptorul unde se aude cel mai bine atunci. Pe același receptor, schimbarea postului e doar
   un acord nou pe aceeași conexiune (sub o secundă).
-- Pe SW, scala arată doar benzile și posturile care se aud acum (în programul EiBi și măsurate cu
-  ≥ 10 dB peste zgomot). Atingi un oraș → acul se mută acolo. ◀ ▶ și SCAN trec doar prin ele.
+- Pe SW, scala arată doar benzile și posturile care se aud acum: din programul EiBi, doar emisiunile spre
+  Europa, Orientul Mijlociu, Africa de Nord și Caucaz, câte **un post pe oraș** (frecvența care se aude
+  cel mai bine), măsurate cu ≥ 15 dB peste zgomot. Atingi un oraș → acul se mută acolo. ◀ ▶ și SCAN trec doar prin ele.
+- Dacă receptorul închide conexiunea, radioul rămâne pe același post și se reconectează (nu sare pe următorul).
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.
 

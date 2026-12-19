@@ -236,6 +236,14 @@ class RadioService : MediaSessionService() {
             Radio.url = mediaItem?.localConfiguration?.uri?.toString()
             val i = player.currentMediaItemIndex
             if (i == Radio.index) return
+            // fluxul s-a terminat și ExoPlayer a trecut singur pe următorul din listă: pe radio nu se întâmplă așa,
+            // deci rămânem pe postul ales și îl reconectăm (pe SCAN trecerile vin din seek, nu de aici)
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && dwell == 0L && Radio.index in 0 until player.mediaItemCount) {
+                val back = Radio.index
+                Radio.log("FLUX TERMINAT → reconectez ${player.getMediaItemAt(back).mediaMetadata.title}")
+                h.post { reconnector.reset(); player.seekToDefaultPosition(back); player.prepare() }
+                return
+            }
             Radio.index = i
             reconnector.reset()
             if (quiet > 0) return

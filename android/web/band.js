@@ -3,6 +3,8 @@
    - LIGHT trece pe o atingere scurtă pe afișaj.
    - Pe SW, în locul grilei difuzorului apare scala: orașe pe benzile 49m–16m, după programul EiBi;
      acul arată postul curent; atingi un oraș → acul se mută acolo și radioul se acordă.
+   - Lista: doar emisiunile spre zona noastră (Europa, Orientul Mijlociu, Africa de Nord, Caucaz) și câte UN
+     post pe oraș – frecvența care se aude cel mai bine (nu 10 × PEKIN).
    - ◀ ▶ și SCAN trec doar prin posturile aprinse (lista CH a radioului = posturile aprinse).
    - Pe scală rămân doar benzile și posturile care se aud acum (măsurate pe până la 5 receptoare);
      fiecare post se ascultă de pe receptorul unde se aude cel mai bine (c.kiwi → kiwi://…&rx=).
@@ -19,7 +21,8 @@ const store = {
 let R = null, band = 'AIR';
 let AIR_CH = [], AIR_FEEDS = [], AIR_BANDS = [];
 let sched = [];                       // tot programul EiBi din benzile scalei
-let stations = [];                    // ce e în eter acum (obiecte-canal, stabile între reîmprospătări)
+let onAir = [];                       // tot ce e în eter acum spre zona noastră (se măsoară toate)
+let stations = [];                    // ce arată radioul: câte UN post pe oraș (obiecte-canal, stabile între reîmprospătări)
 const objs = new Map();               // cheie → obiect-canal (S.feed rămâne același obiect)
 let measured = null;                  // etapa 5: Map f → dB peste zgomot (null = încă nemăsurat)
 const HEARD_DB = 15;                  // „se aude” = sună curat, nu doar se ghicește prin zgomot
@@ -39,8 +42,30 @@ function toChannel(e){
 }
 const heard = c => !!measured && (measured.get(c.f) ?? -99) >= HEARD_DB;   // măsurat și auzit acum
 const isLit = c => !measured || heard(c);   // în lista radioului: tot programul până la prima măsurătoare, apoi doar ce se aude
+// banda care se aude mai bine din București la ora asta (seara/noaptea benzile joase, ziua cele înalte)
+function bandRank(m){
+  const h = (new Date().getUTCHours() + 2) % 24;                     // ora României (cu aproximație)
+  const night = h >= 18 || h < 8;
+  const order = night ? ['49','41','31','25','22','19','16'] : ['31','25','22','19','41','16','49'];
+  return order.indexOf(m);
+}
+// dintr-un oraș (PEKIN are 10 frecvențe deodată) păstrăm una: cea care se aude cel mai tare,
+// iar până la măsurătoare pe cea de pe banda potrivită orei. Postul ascultat nu se mută în timpul emisiunii.
+function onePerCity(list){
+  const cur = R && R.S.power ? R.S.feed : null;
+  const lvl = c => measured ? (measured.get(c.f) ?? -99) : 0;
+  const better = (a, b) => lvl(a) !== lvl(b) ? lvl(a) > lvl(b) : bandRank(a.band) !== bandRank(b.band) ? bandRank(a.band) < bandRank(b.band) : a.f < b.f;
+  const best = new Map();
+  for(const c of list){
+    const o = best.get(c.city);
+    if(o === cur) continue;
+    if(!o || c === cur || better(c, o)) best.set(c.city, c);
+  }
+  return [...best.values()].sort((a, b) => a.f - b.f);
+}
 function refreshStations(){
-  stations = EIBI.activeNow(sched).map(toChannel);
+  onAir = EIBI.activeNow(sched).map(toChannel);
+  stations = onePerCity(onAir);
   report();
   if(band === 'SW') applyList();
   drawDial();
@@ -64,7 +89,7 @@ function applyList(){
 }
 
 // spune nativului ce posturi să măsoare din spectru (doar cât timp suntem pe SW)
-function report(){ try{ N.setSchedule(JSON.stringify(stations.map(c => c.f)), band === 'SW'); }catch(e){} }
+function report(){ try{ N.setSchedule(JSON.stringify(onAir.map(c => c.f)), band === 'SW'); }catch(e){} }
 
 /* ---------------- comutarea benzii ---------------- */
 function remember(){
