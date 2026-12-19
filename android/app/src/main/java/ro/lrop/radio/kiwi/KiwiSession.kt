@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit
  * open() așteaptă până vine primul sunet; read() dă PCM 16 bit little-endian, blocând cât e nevoie.
  */
 class KiwiSession(
-    private val rx: KiwiRx,
-    private val freqKhz: Double,
-    private val mode: String,              // am · usb · lsb
+    val rx: KiwiRx,
+    @Volatile private var freqKhz: Double,
+    @Volatile private var mode: String,    // am · usb · lsb
     private val http: OkHttpClient,
 ) {
     class Busy(msg: String) : IOException(msg)
@@ -34,6 +34,12 @@ class KiwiSession(
     @Volatile private var foff = 0.0
     @Volatile private var got = false
     @Volatile private var lastKa = 0L
+    @Volatile private var sam = true       // AM sincron (firmware Kiwi ≥ 1.380); altfel AM simplu
+    val openedAt = System.currentTimeMillis()
+
+    /** conexiunea e încă bună (poate primi un acord nou fără reconectare) */
+    val alive get() = !closed && failure == null && got
+    val freq get() = freqKhz
     private val lock = Object()
 
     val sampleRate get() = rate
@@ -57,18 +63,44 @@ class KiwiSession(
         return Math.round(rate).toInt()
     }
 
-    /** -1 = conexiunea s-a închis (receptorul a oprit sesiunea, limită de timp etc.) */
-    fun read(buf: ByteArray, off: Int, len: Int): Int {
+    /**
+     * Acord nou pe aceeași conexiune, ca butonul de acord al unui radio: fără reconectare.
+     * Se cheamă de pe firul care citește (KiwiDataSource.open), deci `cur` se poate reseta aici.
+     */
+    fun retune(f: Double, m: String): Int {
+        synchronized(rl) {
+            gen++
+            freqKhz = f; mode = m
+            q.clear(); cur = null; curPos = 0        // nimic din postul vechi
+        }
+        tune()
+        send("SET keepalive")
+        return gen
+    }
+
+    /** fiecare acord are o generație: un cititor rămas de la postul vechi primește -1 */
+    @Volatile var gen = 0; private set
+    private val rl = Object()
+
+    /** -1 = conexiunea s-a închis (receptorul a oprit sesiunea, limită de timp etc.) sau postul s-a schimbat */
+    fun read(buf: ByteArray, off: Int, len: Int, g: Int = gen): Int {
         while (true) {
-            val c = cur
-            if (c != null && curPos < c.size) {
-                val n = minOf(len, c.size - curPos)
-                System.arraycopy(c, curPos, buf, off, n); curPos += n
-                return n
+            synchronized(rl) {
+                if (g != gen) return -1
+                val c = cur
+                if (c != null && curPos < c.size) {
+                    val n = minOf(len, c.size - curPos)
+                    System.arraycopy(c, curPos, buf, off, n); curPos += n
+                    return n
+                }
             }
             if (closed && q.isEmpty()) return -1
-            cur = q.poll(500, TimeUnit.MILLISECONDS); curPos = 0
-            if (cur == null && failure != null) return -1
+            val next = q.poll(500, TimeUnit.MILLISECONDS)
+            if (next == null) { if (failure != null || closed) return -1; continue }
+            synchronized(rl) {
+                if (g != gen) return -1
+                cur = next; curPos = 0
+            }
         }
     }
 
@@ -112,6 +144,7 @@ class KiwiSession(
                 "badp" -> if (v != "0") return fail("BUSY")       // receptor cu parolă / fără loc liber
                 "down", "redirect" -> return fail("DOWN")
                 "inactivity_timeout", "kick" -> Radio.log("KIWI ${rx.name}: $k")
+                "version_maj", "version_min" -> version(k, v)
                 "freq_offset" -> foff = v?.toDoubleOrNull() ?: 0.0
                 "audio_rate" -> send("SET AR OK in=$v out=48000")
                 "sample_rate" -> { rate = v?.toDoubleOrNull() ?: 12000.0; setup() }
@@ -130,13 +163,36 @@ class KiwiSession(
         }
     }
 
+    private var vMaj = -1
+    private fun version(k: String, v: String?) {
+        val n = v?.toIntOrNull() ?: return
+        if (k == "version_maj") vMaj = n
+        else if (vMaj == 1 && n < 380 && sam) { sam = false; if (rate > 0) tune() }   // firmware vechi, fără SAM
+    }
+
+    private fun tune() {
+        val (m, lo, hi) = tuning(mode, sam)
+        send("SET mod=$m low_cut=$lo high_cut=$hi freq=${"%.3f".format(java.util.Locale.US, freqKhz - foff)}")
+    }
+
     private fun setup() {
-        val (lo, hi) = when (mode) { "usb" -> 300 to 2700; "lsb" -> -2700 to -300; else -> -4900 to 4900 }
         send("SET ident_user=LROP-radio")
-        send("SET mod=$mode low_cut=$lo high_cut=$hi freq=${"%.3f".format(java.util.Locale.US, freqKhz - foff)}")
+        tune()
         send("SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50")
         send("SET squelch=0 max=0")
         send("SET compression=0")
         send("SET keepalive")
+    }
+
+    companion object {
+        /**
+         * Modul și filtrul trimise receptorului. Radiodifuziune (AM): AM sincron, ±4 kHz, ca filtrul
+         * unui radio de buzunar; posturile SW stau la 5 kHz unul de altul, iar ±4,9 kHz lua și vecinul.
+         */
+        fun tuning(mode: String, sam: Boolean): Triple<String, Int, Int> = when (mode) {
+            "usb" -> Triple("usb", 300, 2700)
+            "lsb" -> Triple("lsb", -2700, -300)
+            else -> Triple(if (sam) "sam" else "am", -4000, 4000)
+        }
     }
 }

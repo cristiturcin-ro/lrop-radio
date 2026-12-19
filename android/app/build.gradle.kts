@@ -72,5 +72,6 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")      // org.json-ul Android nu există în testele JVM
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")   // un KiwiSDR fals pentru teste      // org.json-ul Android nu există în testele JVM
 }
