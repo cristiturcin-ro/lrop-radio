@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- iconița mică din bara de notificări (înlocuiește pe cea implicită Media3): un radio portabil -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M6,1h2v6h-2z M5,7h14a2,2 0 0 1 2,2v11a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-11a2,2 0 0 1 2,-2z M6,10v4h12v-4z M8.5,15.5a2,2 0 1 0 0.001,0z M15.5,15.5a2,2 0 1 0 0.001,0z" />
+</vector>

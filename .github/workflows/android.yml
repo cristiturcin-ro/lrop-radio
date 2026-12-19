@@ -1,0 +1,88 @@
+# Construiește aplicația Android (android/ + fișierele site-ului) și, pe main, o pune în Releases.
+# Pe alte branch-uri APK-ul rămâne doar ca artifact al rulării.
+name: Android APK
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      LROP_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Android SDK: e deja pe runner-ul ubuntu-latest ($ANDROID_HOME); Gradle ia singur ce mai lipsește.
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cheia de semnare (din secrete)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/lrop.jks"
+            echo "LROP_KEYSTORE=$RUNNER_TEMP/lrop.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Lipsește secretul KEYSTORE_BASE64 – APK semnat cu cheie de test, fără release."
+          fi
+
+      # programul EiBi pus în APK (rezervă până descarcă aplicația unul mai nou); sezon A = vară, B = iarnă
+      - name: Program EiBi
+        run: |
+          y=$(date -u +%y); m=$(date -u +%-m)
+          if [ $m -ge 4 ] && [ $m -le 10 ]; then s=a$y; o=b$((10#$y-1)); elif [ $m -le 3 ]; then s=b$(printf %02d $((10#$y-1))); o=a$y; else s=b$y; o=a$y; fi
+          for x in $s $o; do
+            if curl -sfL --max-time 60 -o android/web/eibi.csv "http://www.eibispace.de/dx/sked-$x.csv" && [ $(wc -c < android/web/eibi.csv) -gt 50000 ]; then
+              echo "EiBi sked-$x.csv: $(wc -l < android/web/eibi.csv) rânduri"; head -3 android/web/eibi.csv; break
+            fi
+            rm -f android/web/eibi.csv
+          done
+          [ -f android/web/eibi.csv ] || echo "::warning::EiBi nu s-a putut descărca – APK fără program inclus"
+
+      - name: Teste + APK
+        working-directory: android
+        env:
+          LROP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          LROP_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          LROP_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../lrop-radio.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lrop-radio-1.0.${{ github.run_number }}
+          path: lrop-radio.apk
+
+      - name: Release
+        if: github.ref == 'refs/heads/main' && env.LROP_KEYSTORE != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: LROP Radio 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: lrop-radio.apk
+          body: |
+            Instalare pe telefon: deschide pagina asta pe telefon → **lrop-radio.apk** → Deschide → Instalează
+            (prima dată Android cere voie pentru „aplicații din surse necunoscute” pentru browser).
+
+            Link fix spre ultima versiune: https://github.com/${{ github.repository }}/releases/latest/download/lrop-radio.apk
+
+            Commit: ${{ github.event.head_commit.message }}

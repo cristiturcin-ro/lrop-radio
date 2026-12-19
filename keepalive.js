@@ -20,6 +20,7 @@ window.KEEPALIVE = (() => {
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') acquire(); });
   function wake(on){
     want = !!on;
+    if(window.LropNative){ try{ LropNative.keepScreenOn(want); }catch(e){} return; }   // aplicația Android
     if(want) acquire();
     else if(lock){ try{ lock.release(); }catch(e){} lock = null; }
   }
