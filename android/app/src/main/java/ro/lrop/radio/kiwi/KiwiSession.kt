@@ -39,6 +39,8 @@ class KiwiSession(
 
     /** conexiunea e încă bună (poate primi un acord nou fără reconectare) */
     val alive get() = !closed && failure == null && got
+    /** de ce s-a oprit sunetul (pentru jurnal și pentru eroarea dată playerului) */
+    val why: String get() = failure ?: if (closed) "conexiune închisă" else "?"
     val freq get() = freqKhz
     private val lock = Object()
 
@@ -169,6 +171,11 @@ class KiwiSession(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (!closed) fail(if (response?.code == 404) "DOWN" else "NO LINK")
+        }
+
+        // receptorul închide el (limită de timp, prea mulți utilizatori…): fără asta sesiunea rămânea agățată
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (!closed) fail("închis de receptor ($code${if (reason.isNotEmpty()) " $reason" else ""})")
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

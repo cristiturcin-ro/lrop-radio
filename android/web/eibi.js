@@ -1,8 +1,9 @@
 /* ================= PROGRAMUL EiBi (doar în aplicație) =================
    EiBi (eibispace.de) = lista cu toate emisiunile pe unde scurte, pe sezoane (A = vară, B = iarnă).
    Formatul CSV: kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop
-   EIBI.parse(text) → emisiunile din benzile scalei; EIBI.activeNow(list) → ce e în eter acum,
-   câte una pe frecvență, cu orașul postului (sediul radioului, nu emițătorul). */
+   EIBI.parse(text) → emisiunile din benzile scalei; EIBI.activeNow(list) → ce e în eter acum spre zona
+   noastră (Europa, Orientul Mijlociu, Africa de Nord, Caucaz), câte una pe frecvență, cu orașul postului
+   (sediul radioului, nu emițătorul). */
 window.EIBI = (() => {
 // benzile de radiodifuziune de pe scală (kHz)
 const BANDS = [
@@ -94,12 +95,14 @@ function parse(text){
 
 // ce e în eter acum, câte una pe frecvență (preferăm emisiunile spre Europa)
 const forEurope = t => /\bEu|\bCEu|\bEEu|\bSEu|\bWEu|\bROU|\bBal|\bMEu|SEE/.test(t);
+// zona care, în principiu, se prinde bine din București: Europa + Orientul Mijlociu, Africa de Nord, Caucaz
+const forUs = t => forEurope(t) || /\bME\b|\bNAf|\bCau/.test(t);
 function activeNow(list, now = new Date()){
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
   const dow = (now.getUTCDay() + 6) % 7 + 1;
   const byF = new Map();
   for(const e of list){
-    if(!onTime(e.time, mins) || !onDay(e.days, dow)) continue;
+    if(!onTime(e.time, mins) || !onDay(e.days, dow) || !forUs(e.target)) continue;
     const old = byF.get(e.f);
     if(!old || (forEurope(e.target) && !forEurope(old.target))) byF.set(e.f, e);
   }
@@ -113,5 +116,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, cityOf, season, onDay, onTime };
+return { BANDS, bandOf, parse, activeNow, cityOf, season, onDay, onTime, forUs };
 })();
