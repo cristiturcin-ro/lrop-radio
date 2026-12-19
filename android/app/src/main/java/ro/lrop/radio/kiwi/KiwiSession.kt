@@ -39,6 +39,8 @@ class KiwiSession(
 
     /** conexiunea e încă bună (poate primi un acord nou fără reconectare) */
     val alive get() = !closed && failure == null && got
+    /** a dat sunet măcar o dată (deci receptorul merge; o cădere ulterioară se numără) */
+    val worked get() = got
     /** de ce s-a oprit sunetul (pentru jurnal și pentru eroarea dată playerului) */
     val why: String get() = failure ?: if (closed) "conexiune închisă" else "?"
     val freq get() = freqKhz
@@ -75,6 +77,7 @@ class KiwiSession(
             freqKhz = f; mode = m
             q.clear(); cur = null; curPos = 0        // nimic din postul vechi
             t0 = 0L; produced = 0L                   // ceasul redării pornește din nou
+            pace()
         }
         tune()
         send("SET keepalive")
@@ -91,14 +94,31 @@ class KiwiSession(
     private var t0 = 0L
     private var produced = 0L
 
+    // Ritmul, după rețea (setat la fiecare acord): pe date mobile playerul pornește de la 2 s în buffer
+    // (NetLoadControl), deci și sursa ține mai mult sunet în față înainte să umple un gol cu liniște.
+    @Volatile private var playerStartMs = PLAYER_START_MS
+    @Volatile private var lowMs = LOW_MS
+    @Volatile private var maxAheadMs = MAX_AHEAD_MS
+    @Volatile private var startMs = START_MS
+    @Volatile private var maxLagS = MAX_LAG_S
+    private fun pace() {
+        val slow = ro.lrop.radio.Net.metered()
+        playerStartMs = if (slow) ro.lrop.radio.NetLoadControl.START_SLOW_MS else PLAYER_START_MS
+        lowMs = if (slow) 400L else LOW_MS
+        maxAheadMs = if (slow) 4_500L else MAX_AHEAD_MS
+        startMs = if (slow) 2_500L else START_MS
+        maxLagS = if (slow) 4.5 else MAX_LAG_S
+    }
+    init { pace() }
+
     /** cât sunet are playerul în față (ms), ca limită de jos: dat − redat de când a pornit playerul */
     fun aheadMs(g: Int = gen): Long = synchronized(rl) {
         // playerul începe să cânte abia după ce are PLAYER_START_MS în buffer → are cu atât mai mult în față
-        if (g != gen || t0 == 0L) 0L else produced * 1000 / rateOr() - (System.currentTimeMillis() - t0 - PLAYER_START_MS)
+        if (g != gen || t0 == 0L) 0L else produced * 1000 / rateOr() - (System.currentTimeMillis() - t0 - playerStartMs)
     }
 
     /** a trecut START_MS de la primul sunet: playerul cântă (pornește de la 0,5 s în buffer) */
-    private fun started(g: Int) = synchronized(rl) { g == gen && t0 != 0L && System.currentTimeMillis() - t0 > START_MS }
+    private fun started(g: Int) = synchronized(rl) { g == gen && t0 != 0L && System.currentTimeMillis() - t0 > startMs }
 
     private fun rateOr() = (if (rate > 0) rate else 12000.0).toLong()
 
@@ -118,16 +138,16 @@ class KiwiSession(
             }
             if (closed && q.isEmpty()) return -1
             // așteptăm pachetul cât timp playerul mai are sunet în față (peste LOW_MS)
-            val wait = (aheadMs(g) - LOW_MS).coerceIn(GAP_MS, MAX_WAIT_MS)
+            val wait = (aheadMs(g) - lowMs).coerceIn(GAP_MS, MAX_WAIT_MS)
             val got = q.poll(wait, TimeUnit.MILLISECONDS)
             val next = when {
                 got != null -> {
                     // după un gol vine rafala: dacă playerul are deja prea mult în față, sărim ce e vechi
-                    if (aheadMs(g) > MAX_AHEAD_MS) { dropped++; continue }
+                    if (aheadMs(g) > maxAheadMs) { dropped++; continue }
                     got
                 }
                 failure != null || closed -> return -1
-                aheadMs(g) > LOW_MS -> continue                 // încă e sunet în față: mai așteptăm
+                aheadMs(g) > lowMs -> continue                 // încă e sunet în față: mai așteptăm
                 !started(g) -> continue                          // playerul încă adună buffer: nu cântă nimic
                 else -> ByteArray(fill()).also { gaps++ }       // gol real: liniște, nu rebuffer
             }
@@ -232,7 +252,7 @@ class KiwiSession(
         send("SET keepalive")
     }
 
-    private fun maxQueued(chunk: Int) = if (chunk <= 0) 400 else maxOf(4, ((rate * 2 * MAX_LAG_S) / chunk).toInt())
+    private fun maxQueued(chunk: Int) = if (chunk <= 0) 400 else maxOf(4, ((rate * 2 * maxLagS) / chunk).toInt())
 
     companion object {
         const val GAP_MS = 100L
