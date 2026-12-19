@@ -196,6 +196,7 @@ body{
 <script src="sdr.js"></script>
 <script src="help.js"></script>
 <script src="keepalive.js"></script>
+<script>if(window.LropNative) document.write('<script src="app-bridge.js"><\/script>');   /* doar în aplicația Android */</script>
 <script>if('serviceWorker' in navigator && !window.LropNative) addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script>
 (() => {
@@ -206,6 +207,7 @@ const BANDS = CFG.bands;
 const bandIdx = f => BANDS.findIndex(b => f>=b.lo && f<=b.hi);
 const curBand = () => BANDS[Math.max(0,bandIdx(S.freq))];
 const sdr = new SDR.KiwiPlayer();
+const APP = window.LROP_APP || null;   // aplicația Android (android/web/app-bridge.js): sunetul îl redă partea nativă
 const isSdr = c => !!(c && c.rx);
 const $ = id => document.getElementById(id);
 const audio = $('stream'), lcd = $('lcd');
@@ -300,7 +302,7 @@ audio.addEventListener('pause', () => {
 // Chrome a reluat singur (ex. după un apel) → nu mai e pauză
 audio.addEventListener('play', () => { if(S.held && +audio.dataset.token===token){ S.held=false; update(); syncBtns(); } });
 // non-stop: repornește singur stream-ul dacă pică / se blochează (vezi keepalive.js)
-const keeper = KEEPALIVE.watch(audio, { active: () => S.power && !S.held && !!S.feed && !isSdr(S.feed), reconnect: () => { if(S.feed) connect(S.feed); }, log: m => dlog(m) });
+const keeper = KEEPALIVE.watch(audio, { active: () => !APP && S.power && !S.held && !!S.feed && !isSdr(S.feed), reconnect: () => { if(S.feed) connect(S.feed); }, log: m => dlog(m) });
 // ce se întâmplă cu stream-ul și cu pagina (mai ales cu ecranul blocat)
 ['waiting','stalled','playing','ended','pause'].forEach(e => audio.addEventListener(e, () => dlog(e.toUpperCase()+(document.hidden?'  · fundal':''))));
 audio.addEventListener('error', () => dlog('ERROR '+(audio.error ? audio.error.code : '?')+(document.hidden?'  · fundal':'')));
@@ -316,6 +318,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function connect(c){
   S.held=false;
+  if(APP){ S.streamState='CONNECT'; APP.connect(c); return; }
   if(isSdr(c)){
     sdr.attach(ctx);
     sdr.start(c, st=>{ if(S.feed===c){ S.streamState=st; update(); } });
@@ -336,7 +339,8 @@ function hold(on){
   dlog(on ? 'PAUZĂ' : 'PLAY');
   if(on){
     S.held=true; stopScan();
-    if(isSdr(S.feed)) sdr.stop(); else if(!audio.paused) audio.pause();
+    if(APP) APP.hold();
+    else if(isSdr(S.feed)) sdr.stop(); else if(!audio.paused) audio.pause();
     if(S.feed) S.streamState='PAUSED';
   } else {
     S.held=false;
@@ -346,7 +350,9 @@ function hold(on){
   update(); syncBtns();
 }
 function disconnect(){
-  clearTimeout(connectT); token++; audio.dataset.token=-1;
+  clearTimeout(connectT);
+  if(APP){ APP.disconnect(); S.streamState='OFF'; return; }
+  token++; audio.dataset.token=-1;
   audio.pause(); audio.removeAttribute('src'); audio.load(); sdr.stop(); S.streamState='OFF';
 }
 const sdrFallback = () => isSdr(S.feed) && ['WEB ONLY','NO RX','BUSY','DOWN','TIMEOUT','NO LINK','BLOCKED','NO AUDIO'].includes(S.streamState);
@@ -393,6 +399,7 @@ function levels(){
 }
 function applyAudio(){
   const L=levels();
+  if(APP){ APP.levels(Math.min(1,L.streamVol), L.noiseVol); return L; }
   const web = isSdr(S.feed), sv = Math.min(1,L.streamVol);
   audio.volume = web ? 0 : sv;
   audio.muted = web || (!VOL_OK && sv<=0 && !document.hidden);   // mute doar unde volume nu merge (iOS), și nu în fundal
@@ -402,7 +409,7 @@ function applyAudio(){
   return L;
 }
 /* ---------- ecranul de blocare / notificarea media ---------- */
-const MS = 'mediaSession' in navigator ? navigator.mediaSession : null;
+const MS = !APP && 'mediaSession' in navigator ? navigator.mediaSession : null;   // în aplicație: notificarea nativă
 const msAction = (a,fn) => { try{ MS && MS.setActionHandler(a,fn); }catch(e){} };
 msAction('play', ()=>{ if(!S.power) power(); else if(S.held) hold(false); else if(S.feed && !isSdr(S.feed) && audio.paused) connect(S.feed); });
 msAction('pause', ()=>hold(true));
@@ -500,7 +507,7 @@ function power(){
   if(S.power && S.held){ hold(false); return; }       // pe pauză: PWR pornește din nou sunetul
   S.power=!S.power;
   dlog(S.power ? 'PWR ON' : 'PWR OFF');
-  if(S.power){ initNoise(); if(ctx&&ctx.state==='suspended') ctx.resume(); flash('HELLO'); }
+  if(S.power){ if(!APP) initNoise(); if(ctx&&ctx.state==='suspended') ctx.resume(); flash('HELLO'); }
   else { stopScan(); S.mon=false; S.held=false; }
   update(); syncBtns();
 }
@@ -634,6 +641,7 @@ window.addEventListener('keydown',e=>{
 });
 
 update(); syncBtns();
+if(APP) APP.init({S, CH, FEEDS, update, syncBtns, stopScan, save, flash, dlog, isSdr});
 })();
 </script>
 </body>

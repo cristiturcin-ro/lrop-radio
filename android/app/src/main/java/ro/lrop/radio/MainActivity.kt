@@ -14,12 +14,39 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.webkit.WebViewAssetLoader
+import com.google.common.util.concurrent.ListenableFuture
 
 /** Interfața = mobile.html din repo, servit din APK la https://appassets.androidplatform.net/web/. */
+@UnstableApi
 class MainActivity : ComponentActivity() {
     lateinit var web: WebView
         private set
+    val noise = NoisePlayer()
+
+    // legătura cu RadioService: MediaController îl pornește și îl ține viu cât e deschisă aplicația
+    private var controller: ListenableFuture<MediaController>? = null
+    private val waiting = ArrayDeque<RadioService.() -> Unit>()
+
+    fun withService(block: RadioService.() -> Unit) {
+        RadioService.instance?.let { it.block(); return }
+        waiting.addLast(block)
+        connectService()
+    }
+
+    private fun connectService() {
+        if (controller != null) return
+        val f = MediaController.Builder(this, SessionToken(this, android.content.ComponentName(this, RadioService::class.java))).buildAsync()
+        controller = f
+        f.addListener({
+            val s = RadioService.instance
+            if (s == null) { controller = null; if (waiting.isNotEmpty()) web.postDelayed(::connectService, 1000); return@addListener }
+            while (waiting.isNotEmpty()) waiting.removeFirst().invoke(s)
+        }, mainExecutor)
+    }
 
     private val loader by lazy {
         WebViewAssetLoader.Builder()
@@ -70,6 +97,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContentView(web)
+        // evenimentele serviciului → window.LROP_onNative(...) în pagină
+        Radio.sink = { json -> web.evaluateJavascript("window.LROP_onNative&&LROP_onNative($json)", null) }
+        connectService()
         if (savedInstanceState == null) web.loadUrl(START_URL) else web.restoreState(savedInstanceState)
 
         // Înapoi: închide jurnalul / ajutorul dacă sunt deschise; altfel aplicația trece în fundal (radioul nu se oprește)
@@ -92,7 +122,13 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) fullscreen()
     }
 
+    override fun onStart() { super.onStart(); noise.setVisible(true) }
+    override fun onStop() { noise.setVisible(false); super.onStop() }
+
     override fun onDestroy() {
+        Radio.sink = null
+        noise.setGain(0f)
+        controller?.let(MediaController::releaseFuture)
         web.destroy()
         super.onDestroy()
     }
