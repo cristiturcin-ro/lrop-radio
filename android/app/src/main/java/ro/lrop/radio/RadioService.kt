@@ -51,7 +51,7 @@ class RadioService : MediaSessionService() {
                 /* handleAudioFocus = */ true)      // apel / alt player → pauză; după apel reia singur
             .setHandleAudioBecomingNoisy(true)      // căștile scoase → pauză
             .setWakeMode(C.WAKE_MODE_NETWORK)       // CPU + Wi-Fi treze cât cântă, și cu ecranul stins
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 1_500, 3_000).build())
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 500, 3_000).build())
             .build()
         player.repeatMode = Player.REPEAT_MODE_ALL
         reconnector = Reconnector(this, player)
@@ -146,7 +146,8 @@ class RadioService : MediaSessionService() {
         if (i !in 0 until player.mediaItemCount) return@fromPage
         reconnector.reset()
         Radio.held = false
-        player.stop()
+        // pe SW conexiunea Kiwi rămâne deschisă: doar acord nou (vezi KiwiTuner), fără stop/reconectare
+        if (!(isKiwi(i) && i != player.currentMediaItemIndex)) player.stop()
         player.seekToDefaultPosition(i)
         Radio.index = i
         player.playWhenReady = true
@@ -198,9 +199,11 @@ class RadioService : MediaSessionService() {
     fun setLevels(v: Float, squelch: Double) { baseVol = v.coerceIn(0f, 1f); sql = squelch; applyGate() }
 
     private fun applyGate() {
-        val kiwi = player.currentMediaItem?.localConfiguration?.uri?.scheme == "kiwi"
+        val uri = player.currentMediaItem?.localConfiguration?.uri
+        // squelch doar pe canalele HF de aviație (USB); radiodifuziunea AM de pe SW nu are squelch, ca la radio
+        val hf = uri?.scheme == "kiwi" && uri.getQueryParameter("m")?.lowercase().let { it == "usb" || it == "lsb" }
         var open = true
-        if (kiwi && sql >= 0) {
+        if (hf && sql >= 0) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (ro.lrop.radio.kiwi.KiwiDecoder.meter(Radio.dbm) > sql * 0.9) openUntil = now + 400
             open = now < openUntil
@@ -210,6 +213,9 @@ class RadioService : MediaSessionService() {
     }
 
     // ---------------- ce se întâmplă cu playerul ----------------
+
+    private fun isKiwi(i: Int) = i in 0 until player.mediaItemCount &&
+        player.getMediaItemAt(i).localConfiguration?.uri?.scheme == "kiwi"
 
     private val listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

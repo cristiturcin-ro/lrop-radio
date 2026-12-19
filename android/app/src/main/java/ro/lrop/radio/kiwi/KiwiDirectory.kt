@@ -25,8 +25,8 @@ data class KiwiRx(
 
 /**
  * Receptoarele KiwiSDR publice din Europa (lista de pe kiwisdr.com, cu rezervă rx.linkfanel.net),
- * păstrată în cache 6 ore. Ordinea de încercare: receptorul fixat de tine → ultimul care a mers →
- * restul, după loc liber, SNR și distanța față de București. Cele ocupate stau deoparte 10 minute.
+ * păstrată în cache 6 ore. Ordinea de încercare: receptorul fixat de tine → cel mai apropiat liber
+ * (sub 150 km de București) → ultimul care a mers → restul, după SNR, loc liber și distanță. Cele ocupate stau deoparte 10 minute.
  */
 object KiwiDirectory {
     private const val HOME_LAT = 44.43; private const val HOME_LON = 26.10      // București
@@ -90,9 +90,17 @@ object KiwiDirectory {
         val l = all().filter { it.covers(fKhz) }
         val pin = pinned?.let { p -> l.find { it.id == p } }
         val good = lastGood?.let { g -> l.find { it.id == g } }
-        val rest = l.filter { it.users < it.max && !isBusy(it) }.sortedByDescending { score(it) }
-        return (listOfNotNull(pin, good) + rest).distinctBy { it.id }.take(n)
+        val free = l.filter { it.users < it.max && !isBusy(it) }
+        // un receptor din apropiere (București) bate orice SNR de la sute de km: e „antena ta”
+        val near = free.filter { it.distKm < NEAR_KM }.sortedBy { it.distKm }
+        val rest = free.sortedByDescending { score(it) }
+        return (listOfNotNull(pin) + near + listOfNotNull(good) + rest).distinctBy { it.id }.take(n)
     }
+
+    private const val NEAR_KM = 150.0
+
+    /** doar pentru teste */
+    fun setListForTest(l: List<KiwiRx>) { list = l; loadedAt = System.currentTimeMillis() }
 
     fun score(r: KiwiRx) = r.snr - r.distKm / 300.0 + (r.max - r.users) * 0.5
 

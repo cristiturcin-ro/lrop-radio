@@ -13,7 +13,7 @@ import java.nio.ByteOrder
 /**
  * kiwi://sdr?f=5505&m=usb → sunetul unui receptor KiwiSDR, ca flux WAV pentru ExoPlayer
  * (așa notificarea, focusul audio și Bluetooth-ul merg la fel ca pentru LiveATC).
- * Încearcă pe rând receptoarele din KiwiDirectory până răspunde unul.
+ * Conexiunea o ține KiwiTuner: între posturi rămâne deschisă și primește doar acordul nou.
  */
 @UnstableApi
 class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
@@ -21,34 +21,19 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
     private var session: KiwiSession? = null
     private var header: ByteArray = ByteArray(0)
     private var hPos = 0
+    private var gen = 0
 
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
         val f = dataSpec.uri.getQueryParameter("f")?.toDoubleOrNull() ?: throw IOException("kiwi: fără frecvență")
         val mode = (dataSpec.uri.getQueryParameter("m") ?: "am").lowercase()
-        val cands = KiwiDirectory.candidates(f)
-        if (cands.isEmpty()) throw IOException("NO RX")
-        var last: IOException? = null
-        for (rx in cands) {
-            val s = KiwiSession(rx, f, mode, KiwiDirectory.http)
-            try {
-                Radio.log("KIWI → ${rx.name} (${rx.users}/${rx.max}, ${rx.distKm.toInt()} km)")
-                val rate = s.open()
-                session = s
-                KiwiDirectory.markGood(rx)
-                Radio.rx = rx.name
-                header = wav(rate)
-                hPos = 0
-                transferStarted(dataSpec)
-                return C.LENGTH_UNSET.toLong()
-            } catch (e: KiwiSession.Busy) {
-                KiwiDirectory.markBusy(rx); last = e
-            } catch (e: IOException) {
-                last = e
-            }
-        }
-        throw last ?: IOException("NO RX")
+        val (s, g) = KiwiTuner.acquire(f, mode)     // aceeași conexiune între posturi: doar acord nou
+        session = s; gen = g
+        header = wav(Math.round(s.sampleRate).toInt())
+        hPos = 0
+        transferStarted(dataSpec)
+        return C.LENGTH_UNSET.toLong()
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -58,7 +43,7 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
             System.arraycopy(header, hPos, buffer, offset, n); hPos += n
             bytesTransferred(n); return n
         }
-        val n = session?.read(buffer, offset, length) ?: -1
+        val n = session?.read(buffer, offset, length, gen) ?: -1
         if (n < 0) return C.RESULT_END_OF_INPUT
         bytesTransferred(n)
         return n
@@ -67,7 +52,7 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
     override fun getUri(): Uri? = uri
 
     override fun close() {
-        session?.let { it.close(); session = null; transferEnded() }
+        session?.let { session = null; KiwiTuner.release(it); transferEnded() }
         Radio.dbm = null
         uri = null
     }

@@ -35,7 +35,7 @@ class Bridge(private val act: MainActivity) {
     /** receptoarele KiwiSDR din Europa (JSON); citirea listei poate dura – o face pe alt fir */
     @JavascriptInterface fun receivers(): String = ro.lrop.radio.kiwi.KiwiDirectory.toJson()
     @JavascriptInterface fun loadReceivers() { Thread { ro.lrop.radio.kiwi.KiwiDirectory.all(); Radio.emit(org.json.JSONObject().put("type", "receivers")) }.start() }
-    @JavascriptInterface fun pinReceiver(id: String) { ro.lrop.radio.kiwi.KiwiDirectory.pinned = id.ifEmpty { null }; Radio.log("KIWI fixat: ${id.ifEmpty { "automat" }}") }
+    @JavascriptInterface fun pinReceiver(id: String) { ro.lrop.radio.kiwi.KiwiDirectory.pinned = id.ifEmpty { null }; ro.lrop.radio.kiwi.KiwiTuner.drop(); Radio.log("KIWI fixat: ${id.ifEmpty { "automat" }}") }
     @JavascriptInterface fun eibi(): String = EiBi.text(act)
     @JavascriptInterface fun refreshEibi(season: String) = EiBi.refresh(act.applicationContext, season)
     /** posturile SW din program (kHz) – măsurate din spectru cât timp pagina e pe SW */
