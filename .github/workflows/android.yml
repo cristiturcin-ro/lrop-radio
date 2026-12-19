@@ -42,6 +42,19 @@ jobs:
             echo "::warning::Lipsește secretul KEYSTORE_BASE64 – APK semnat cu cheie de test, fără release."
           fi
 
+      # programul EiBi pus în APK (rezervă până descarcă aplicația unul mai nou); sezon A = vară, B = iarnă
+      - name: Program EiBi
+        run: |
+          y=$(date -u +%y); m=$(date -u +%-m)
+          if [ $m -ge 4 ] && [ $m -le 10 ]; then s=a$y; o=b$((10#$y-1)); elif [ $m -le 3 ]; then s=b$(printf %02d $((10#$y-1))); o=a$y; else s=b$y; o=a$y; fi
+          for x in $s $o; do
+            if curl -sfL --max-time 60 -o android/web/eibi.csv "http://www.eibispace.de/dx/sked-$x.csv" && [ $(wc -c < android/web/eibi.csv) -gt 50000 ]; then
+              echo "EiBi sked-$x.csv: $(wc -l < android/web/eibi.csv) rânduri"; head -3 android/web/eibi.csv; break
+            fi
+            rm -f android/web/eibi.csv
+          done
+          [ -f android/web/eibi.csv ] || echo "::warning::EiBi nu s-a putut descărca – APK fără program inclus"
+
       - name: Teste + APK
         working-directory: android
         env:

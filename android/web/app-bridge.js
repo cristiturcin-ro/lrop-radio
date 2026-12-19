@@ -17,7 +17,7 @@ const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase(
                  : c.url || (c.mount ? CFG.streamBase + c.mount : null);
 const album = c => (c.rx ? 'KiwiSDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 
-function setPlaylist(chs){
+function setPlaylist(chs){                 // (și BAND o cheamă: AIR ⇄ SW, posturile SW care se aud)
   list = chs.filter(urlOf);
   N.setPlaylist(JSON.stringify(list.map(c => ({ name:c.name, freq:freqTxt(c.f), url:urlOf(c), album:album(c) }))));
 }
@@ -47,14 +47,20 @@ window.LROP_APP = {
     if(Math.abs(v - lastVol) > .004 || (v === 0) !== (lastVol === 0) || sq !== lastSq){ lastVol = v; lastSq = sq; N.setLevels(v, sq); }
     if(Math.abs(n - lastNoise) > .002 || (n === 0) !== (lastNoise === 0)){ lastNoise = n; N.setNoise(n); }
   },
+  setPlaylist,
+  onUpdate(){ if(window.LROP_BAND) LROP_BAND.onUpdate(); },
   init(api){
     R = api;
-    setPlaylist(R.FEEDS);
     try{ JSON.parse(N.drainLog()).forEach(l => R.dlog(l)); }catch(e){}
     R.dlog('APP ' + this.version);
-    // aplicația redeschisă cât radioul cânta în fundal: pagina preia starea serviciului
+    setPlaylist(R.FEEDS);
+    const band = window.LROP_BAND ? LROP_BAND.init(R) : Promise.resolve();
+    band.catch(e => R.dlog('BAND: ' + e)).then(() => this.sync());
+  },
+  // aplicația redeschisă cât radioul cânta în fundal: pagina preia starea serviciului (după adresa postului)
+  sync(){
     try{
-      const st = JSON.parse(N.status()), c = list[st.index];
+      const st = JSON.parse(N.status()), c = list.find(x => urlOf(x) === st.url);
       if(c && st.state !== 'OFF'){
         const S = R.S;
         S.power = true; S.held = !!st.held; S.feed = c; S.freq = c.f; S.streamState = st.state;
@@ -63,6 +69,13 @@ window.LROP_APP = {
       }
     }catch(e){}
   },
+};
+
+// butonul Înapoi al telefonului: închide ce e deschis (jurnal, lista de receptoare); 1 = s-a închis ceva
+window.LROP_back = () => {
+  const l = document.getElementById('logbox');
+  if(l && l.classList.contains('show')){ l.classList.remove('show'); return 1; }
+  return window.LROP_BAND && LROP_BAND.back() ? 1 : 0;
 };
 
 window.LROP_onNative = ev => {
@@ -78,6 +91,8 @@ window.LROP_onNative = ev => {
       S.held = !!ev.on;
       if(S.held){ R.stopScan(); if(S.feed) S.streamState = 'PAUSED'; }
       R.update(); R.syncBtns(); return;
+    case 'receivers': case 'eibi': case 'measure':
+      if(window.LROP_BAND) LROP_BAND.onNative(ev); return;
     case 'tune': {                                              // ◀ ▶ din notificare / Bluetooth
       const c = list[ev.index];
       if(!c || S.feed === c) return;

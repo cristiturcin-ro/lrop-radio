@@ -106,9 +106,7 @@ class MainActivity : ComponentActivity() {
         // Înapoi: închide jurnalul / ajutorul dacă sunt deschise; altfel aplicația trece în fundal (radioul nu se oprește)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                web.evaluateJavascript(
-                    "(()=>{const l=document.getElementById('logbox');if(l&&l.classList.contains('show')){l.classList.remove('show');return 1}return 0})()"
-                ) { r -> if (r != "1") moveTaskToBack(true) }
+                web.evaluateJavascript("window.LROP_back?LROP_back():0") { r -> if (r != "1") moveTaskToBack(true) }
             }
         })
     }

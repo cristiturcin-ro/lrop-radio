@@ -116,6 +116,22 @@ class RadioService : MediaSessionService() {
                 .build()
         }
         val wasPlaying = player.playWhenReady
+        val curUri = player.currentMediaItem?.localConfiguration?.uri
+        // postul ascultat acum rămâne același dacă e și în lista nouă (ex. lista SW reîmprospătată)
+        val same = items.indexOfFirst { it.localConfiguration?.uri == curUri }
+        if (same >= 0 && playlistSig != null && player.mediaItemCount > 0) {
+            fromPage {
+                val cur = player.currentMediaItemIndex
+                if (cur + 1 < player.mediaItemCount) player.removeMediaItems(cur + 1, player.mediaItemCount)
+                if (cur > 0) player.removeMediaItems(0, cur)
+                player.addMediaItems(0, items.subList(0, same))
+                player.addMediaItems(items.subList(same + 1, items.size))
+                Radio.index = same
+            }
+            playlistSig = json
+            Radio.log("LISTĂ ${items.size} posturi (postul curent păstrat)")
+            return
+        }
         fromPage {
             val keep = Radio.index.takeIf { it in items.indices } ?: 0
             player.setMediaItems(items, keep, C.TIME_UNSET)
@@ -144,7 +160,7 @@ class RadioService : MediaSessionService() {
 
     fun powerOff() = fromPage {
         player.playWhenReady = false; player.stop(); player.clearMediaItems()
-        playlistSig = null; Radio.held = false; Radio.index = -1
+        playlistSig = null; Radio.held = false; Radio.index = -1; Radio.url = null
     }
 
     // ---------------- volum + squelch ----------------
@@ -185,6 +201,7 @@ class RadioService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            Radio.url = mediaItem?.localConfiguration?.uri?.toString()
             val i = player.currentMediaItemIndex
             if (i == Radio.index) return
             Radio.index = i

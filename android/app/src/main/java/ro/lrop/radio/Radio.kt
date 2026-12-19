@@ -20,6 +20,7 @@ object Radio {
     @Volatile var state = "OFF"
         private set         // OFF · CONNECT · LIVE · BUFFER · NO LINK · PAUSED · MUTED
     @Volatile var index = -1             // postul curent din lista trimisă de pagină
+    @Volatile var url: String? = null    // adresa lui (pagina îl regăsește după ea, chiar dacă lista s-a schimbat)
     @Volatile var held = false           // pauză venită din afară (notificare, alt player, căști scoase)
     @Volatile var dbm: Double? = null    // nivelul măsurat de receptorul SDR (etapa 3)
     @Volatile var rx: String? = null     // numele receptorului SDR
@@ -45,7 +46,7 @@ object Radio {
     fun drainLog(): List<String> = synchronized(pending) { pending.toList().also { pending.clear() } }
 
     fun status(): String = JSONObject()
-        .put("state", state).put("index", index).put("held", held)
+        .put("state", state).put("index", index).put("held", held).put("url", url ?: JSONObject.NULL)
         .put("dbm", dbm ?: JSONObject.NULL).put("rx", rx ?: JSONObject.NULL)
         .toString()
 

@@ -196,7 +196,7 @@ body{
 <script src="sdr.js"></script>
 <script src="help.js"></script>
 <script src="keepalive.js"></script>
-<script>if(window.LropNative) document.write('<script src="app-channels.js"><\/script><script src="app-bridge.js"><\/script>');   /* doar în aplicația Android */</script>
+<script>if(window.LropNative) document.write(['app-channels','eibi','band','app-bridge'].map(s=>'<script src="'+s+'.js"><\/script>').join(''));   /* doar în aplicația Android */</script>
 <script>if('serviceWorker' in navigator && !window.LropNative) addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script>
 (() => {
@@ -465,6 +465,7 @@ function update(){
   $('status').textContent=st;
   sdrBtn.classList.toggle('show', fb && !S.flash);
   S.L=L;
+  if(APP) APP.onUpdate();
 }
 function flash(t){ S.flash=t; update(); clearTimeout(flash.t); flash.t=setTimeout(()=>{S.flash=null;update();},1200); }
 

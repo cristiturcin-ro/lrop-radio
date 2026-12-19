@@ -1,0 +1,321 @@
+/* ================= BAND: AIR ⇄ SW (doar în aplicație) =================
+   - BAND (în locul lui LIGHT) comută între AIR (canalele de acum) și SW (unde scurte prin KiwiSDR).
+   - LIGHT trece pe o atingere scurtă pe afișaj.
+   - Pe SW, în locul grilei difuzorului apare scala: orașe pe benzile 49m–16m, după programul EiBi;
+     acul arată postul curent; atingi un oraș → acul se mută acolo și radioul se acordă.
+   - ◀ ▶ și SCAN trec doar prin posturile aprinse (lista CH a radioului = posturile aprinse).
+   - Fiecare bandă își ține minte ultimul post.
+   - Apăsare lungă pe BAND = alegi receptorul KiwiSDR (sau AUTOMAT).
+   Lucrează pe interiorul radioului (R, dat de mobile.html prin LROP_APP.init). */
+window.LROP_BAND = (() => {
+const N = window.LropNative, CFG = window.RADIO_CONFIG;
+const SWBAND = { name:'SW', lo:5900, hi:17900, mode:'AM', step:5 };
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('lropm.' + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('lropm.' + k, JSON.stringify(v)); }catch(e){} },
+};
+let R = null, band = 'AIR';
+let AIR_CH = [], AIR_FEEDS = [], AIR_BANDS = [];
+let sched = [];                       // tot programul EiBi din benzile scalei
+let stations = [];                    // ce e în eter acum (obiecte-canal, stabile între reîmprospătări)
+const objs = new Map();               // cheie → obiect-canal (S.feed rămâne același obiect)
+let measured = null;                  // etapa 5: Map f → dB peste zgomot (null = încă nemăsurat)
+const mem = store.get('bandmem', { AIR:null, SW:null });
+
+/* ---------------- lista de posturi SW ---------------- */
+const key = e => e.f + '|' + e.station;
+function toChannel(e){
+  let c = objs.get(key(e));
+  if(!c){
+    c = { f:e.f, name:e.city + ' · ' + e.station, btn:e.city, city:e.city, station:e.station, group:'SW', mode:'AM',
+          rx:['auto'], source:'KiwiSDR', band:e.band, lang:e.lang, target:e.target,
+          info:`${e.station} (${e.itu}), ${e.f} kHz, banda de ${e.band} m – limba ${e.lang || '?'}, spre ${e.target || '?'}.` };
+    objs.set(key(e), c);
+  }
+  return c;
+}
+const isLit = c => !measured || (measured.get(c.f) ?? -99) >= 10;      // aprins: în program ȘI (după etapa 5) auzit
+function refreshStations(){
+  stations = EIBI.activeNow(sched).map(toChannel);
+  if(band === 'SW') applyList();
+  drawDial();
+}
+/* CH / FEEDS ale radioului = posturile aprinse (+ cel ascultat acum, chiar dacă s-a stins) */
+function swList(){
+  const l = stations.filter(isLit);
+  const cur = R.S.feed;
+  if(cur && cur.group === 'SW' && !l.includes(cur)){ l.push(cur); l.sort((a, b) => a.f - b.f); }
+  return l;
+}
+function applyList(){
+  const l = swList();
+  if(!l.length) return;
+  const S = R.S, cur = S.feed || R.CH[S.ch];
+  R.CH.length = 0; R.CH.push(...l);
+  R.FEEDS.length = 0; R.FEEDS.push(...l);
+  const i = l.indexOf(cur);
+  S.ch = i >= 0 ? i : Math.max(0, Math.min(S.ch, l.length - 1));
+  LROP_APP.setPlaylist(R.FEEDS);
+}
+
+/* ---------------- comutarea benzii ---------------- */
+function remember(){
+  const S = R.S;
+  mem[band] = band === 'SW' ? { freq:S.freq } : { ch:S.ch, freq:S.freq, chMode:S.chMode };
+  store.set('bandmem', mem);
+}
+function setBand(b, initial){
+  if(b === 'SW' && !stations.length){ R.flash('NO SW SCHEDULE'); return; }
+  const S = R.S;
+  if(!initial) remember();
+  R.stopScan();
+  band = b; store.set('band', b);
+  CFG.bands.length = 0; CFG.bands.push(...(b === 'SW' ? [SWBAND] : AIR_BANDS));
+  if(b === 'SW'){
+    applyList();
+    const m = mem.SW, l = R.CH;
+    const want = m && m.freq ? l.reduce((best, c) => Math.abs(c.f - m.freq) < Math.abs(best.f - m.freq) ? c : best, l[0]) : l[0];
+    S.ch = l.indexOf(want); S.freq = want.f; S.step = SWBAND.step;
+  } else {
+    R.CH.length = 0; R.CH.push(...AIR_CH);
+    R.FEEDS.length = 0; R.FEEDS.push(...AIR_FEEDS);
+    LROP_APP.setPlaylist(R.FEEDS);
+    const m = mem.AIR;
+    S.ch = m ? Math.min(m.ch, R.CH.length - 1) : Math.min(S.ch, R.CH.length - 1);
+    S.chMode = m ? m.chMode : true;
+    S.freq = m && !S.chMode ? m.freq : R.CH[S.ch].f;
+  }
+  S.band = -1;                 // update() recalculează banda și pasul
+  S.feed = null;               // → retune pornește postul din noua bandă
+  showDial(b === 'SW');
+  syncButton();
+  R.save(); R.update(); R.syncBtns();
+  if(!initial) R.flash(b === 'SW' ? 'BAND SW' : 'BAND AIR');
+  R.dlog('BAND ' + b);
+}
+
+/* ---------------- butonul BAND (în locul lui LIGHT) ---------------- */
+let bandBtn = null;
+function buildButton(){
+  const old = [...document.querySelectorAll('#pad .btn')].find(b => b.textContent.trim() === 'LIGHT');
+  if(!old) return;
+  bandBtn = old.cloneNode(false);                 // fără ascultătorii vechi (LIGHT, ajutor)
+  bandBtn.setAttribute('aria-label', 'BAND');
+  old.replaceWith(bandBtn);
+  let lp = null, long = false;
+  bandBtn.addEventListener('pointerdown', () => { long = false; clearTimeout(lp); lp = setTimeout(() => { long = true; openPicker(); }, 650); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => bandBtn.addEventListener(e, () => clearTimeout(lp)));
+  bandBtn.addEventListener('contextmenu', e => e.preventDefault());
+  bandBtn.addEventListener('click', () => { if(long) return; setBand(band === 'SW' ? 'AIR' : 'SW'); });
+  syncButton();
+}
+function syncButton(){
+  if(!bandBtn) return;
+  bandBtn.innerHTML = `BAND<small>${band === 'SW' ? '<b>SW</b> · AIR' : '<b>AIR</b> · SW'}</small>`;
+  bandBtn.classList.toggle('on', band === 'SW');
+}
+
+/* ---------------- lumina: atingere scurtă pe afișaj ---------------- */
+function lightTap(){
+  const lcd = document.getElementById('lcd');
+  let t0 = 0, x0 = 0, y0 = 0;
+  lcd.addEventListener('pointerdown', e => { t0 = Date.now(); x0 = e.clientX; y0 = e.clientY; });
+  lcd.addEventListener('pointerup', e => {
+    if(e.target.closest('.sdr-open')) return;
+    if(Date.now() - t0 < 350 && Math.hypot(e.clientX - x0, e.clientY - y0) < 10){
+      R.S.light = (R.S.light + 2) % 3; R.update();
+    }
+  });
+}
+
+/* ---------------- scala ---------------- */
+const css = `
+.dial{position:relative;flex:1;min-height:110px;display:none;flex-direction:column;justify-content:space-around;
+  border-radius:12px;padding:6px 8px 6px 4px;overflow:hidden;
+  background:linear-gradient(180deg,#1a130b,#120d07);box-shadow:0 0 0 2px #0c0c0e,0 2px 0 2px #2f3135,0 6px 14px rgba(0,0,0,.6) inset;
+  touch-action:manipulation;cursor:pointer}
+.dial.show{display:flex}
+.dial.on{background:radial-gradient(ellipse at 50% 55%,#4a3014 0%,#2a1a0b 55%,#140d06 100%)}
+.dial::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:12px;
+  background:linear-gradient(170deg,rgba(255,255,255,.10),rgba(255,255,255,0) 38%)}
+.drow{position:relative;display:flex;align-items:center;flex:1;min-height:14px}
+.drow .bl{width:26px;flex:none;font:700 10px/1 "Barlow Condensed";letter-spacing:.5px;color:#7a5f3a;text-align:right;padding-right:5px}
+.drow.cur .bl{color:#ffb347}
+.drow .tr{position:relative;flex:1;height:100%;border-bottom:1px solid rgba(255,170,70,.16)}
+.drow .tk{position:absolute;bottom:0;width:1px;height:4px;background:#6b5536;transform:translateX(-.5px)}
+.drow .tk.lit{background:#ffb347;height:6px}
+.drow .lb{position:absolute;bottom:4px;transform:translateX(-50%);white-space:nowrap;
+  font:600 9.5px/1 "Barlow Condensed";letter-spacing:.3px;color:#6b5536;transition:color .4s,text-shadow .4s}
+.drow .lb.lit{color:#ffc46b}
+.dial.on .drow .lb.lit{text-shadow:0 0 6px rgba(255,150,40,.75)}
+.dial:not(.on) .drow .lb.lit{color:#8a6d45}
+.drow .lb.now{color:#fff3df!important}
+.needle{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:#ff3b2f;
+  box-shadow:0 0 6px rgba(255,60,40,.85);transition:left .6s cubic-bezier(.3,.7,.2,1);pointer-events:none;display:none}
+.needle.show{display:block}
+.dial .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:20px/1 "VT323",monospace;color:#8a6d45}
+#pad .btn small b{color:#fff2dc;font-weight:700}
+.rxbox{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:rgba(10,8,4,.97);color:#ffb347;
+  padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));font:600 15px/1.2 "Barlow Condensed"}
+.rxbox.show{display:flex}
+.rxbox .bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;font:700 13px/1 "Barlow Condensed";letter-spacing:1.5px;color:#cfcfcf}
+.rxbox .bar span{flex:1}
+.rxbox button{border:none;border-radius:6px;padding:9px 12px;background:#3a3c41;color:#ffa53a;font:700 13px/1 "Barlow Condensed";letter-spacing:1px}
+.rxbox .hint{color:#9a9ca1;font-weight:500;font-size:13px;margin-bottom:8px}
+.rxbox ul{flex:1;margin:0;padding:0;list-style:none;overflow:auto}
+.rxbox li{padding:9px 6px;border-bottom:1px solid #2a2218;display:flex;flex-direction:column;gap:3px}
+.rxbox li small{color:#9a9ca1;font-weight:500}
+.rxbox li.pin{color:#fff2dc;background:rgba(255,150,40,.12)}`;
+
+let dial = null, needle = null, rows = [], lastDraw = '';
+function buildDial(){
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  const grille = document.querySelector('.grille');
+  dial = document.createElement('div'); dial.className = 'dial'; dial.id = 'dial';
+  dial.innerHTML = EIBI.BANDS.map(b => `<div class="drow" data-m="${b.m}"><span class="bl">${b.m}m</span><div class="tr"></div></div>`).join('')
+                 + '<div class="needle"></div>';
+  grille.after(dial);
+  needle = dial.querySelector('.needle');
+  rows = [...dial.querySelectorAll('.drow')].map((el, i) => ({ el, tr:el.querySelector('.tr'), b:EIBI.BANDS[i] }));
+  dial.addEventListener('click', onDialTap);
+  addEventListener('resize', () => drawDial());
+}
+function showDial(on){
+  document.querySelector('.grille').style.display = on ? 'none' : '';
+  dial.classList.toggle('show', on);
+  if(on) drawDial();
+}
+const prio = c => (R.S.feed === c || (!R.S.feed && R.S.freq === c.f) ? 1000 : 0) + (isLit(c) ? 100 : 0) + (measured ? (measured.get(c.f) || 0) : 0) + (/^[A-ZĂÂÎȘȚ ]+$/.test(c.city) ? 1 : 0);
+function drawDial(){
+  if(!dial || !dial.classList.contains('show')) return;
+  const S = R.S;
+  dial.classList.toggle('on', S.power);
+  dial.querySelector('.msg')?.remove();
+  if(!stations.length){ const m = document.createElement('div'); m.className = 'msg'; m.textContent = 'FĂRĂ PROGRAM EiBi'; dial.appendChild(m); }
+  for(const r of rows){
+    const w = r.tr.clientWidth || 300;
+    const here = stations.filter(c => c.band === r.b.m);
+    const x = f => (f - r.b.lo) / (r.b.hi - r.b.lo) * w;
+    let html = here.map(c => `<i class="tk${isLit(c) ? ' lit' : ''}" style="left:${x(c.f).toFixed(1)}px"></i>`).join('');
+    // etichetele: cele aprinse și cu semnal mai bun primele, fără să se suprapună
+    const placed = [];
+    for(const c of [...here].sort((a, b) => prio(b) - prio(a))){
+      const cx = x(c.f), half = c.city.length * 2.55 + 3;
+      const a = Math.max(half, Math.min(w - half, cx));
+      if(placed.some(([p, h]) => Math.abs(p - a) < h + half)) continue;
+      placed.push([a, half]);
+      const now = S.feed === c;
+      html += `<span class="lb${isLit(c) ? ' lit' : ''}${now ? ' now' : ''}" style="left:${a.toFixed(1)}px">${c.city}</span>`;
+    }
+    r.tr.innerHTML = html;
+    r.el.classList.toggle('cur', S.freq >= r.b.lo && S.freq <= r.b.hi);
+  }
+  placeNeedle();
+}
+function placeNeedle(){
+  const S = R.S, r = rows.find(r => S.freq >= r.b.lo && S.freq <= r.b.hi);
+  needle.classList.toggle('show', !!r);
+  if(!r) return;
+  const d = dial.getBoundingClientRect(), t = r.tr.getBoundingClientRect();
+  needle.style.left = (t.left - d.left + (S.freq - r.b.lo) / (r.b.hi - r.b.lo) * t.width).toFixed(1) + 'px';
+}
+function onDialTap(e){
+  const r = rows.find(r => { const b = r.el.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom; });
+  if(!r) return;
+  const t = r.tr.getBoundingClientRect();
+  const f = r.b.lo + (e.clientX - t.left) / t.width * (r.b.hi - r.b.lo);
+  const here = stations.filter(c => c.band === r.b.m);
+  const pool = here.filter(isLit).length ? here.filter(isLit) : here;
+  if(!pool.length) return;
+  tuneTo(pool.reduce((b, c) => Math.abs(c.f - f) < Math.abs(b.f - f) ? c : b));
+}
+function tuneTo(c){
+  const S = R.S;
+  if(R.S.lock) { R.flash('KEYS LOCKED'); return; }
+  R.stopScan();
+  if(!R.CH.includes(c)){ R.CH.push(c); R.CH.sort((a, b) => a.f - b.f); R.FEEDS.length = 0; R.FEEDS.push(...R.CH); LROP_APP.setPlaylist(R.FEEDS); }
+  S.ch = R.CH.indexOf(c); S.freq = c.f;
+  R.save(); R.update();
+  if(!S.power) R.flash('PWR = ON');
+}
+
+/* ---------------- alegerea receptorului KiwiSDR ---------------- */
+let box = null;
+function openPicker(){
+  if(!box){
+    box = document.createElement('div'); box.className = 'rxbox';
+    box.innerHTML = `<div class="bar"><span>RECEPTOR KIWISDR · SW și HF</span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
+      <div class="hint">BAND = AIR ⇄ SW. Receptoare publice din Europa (lista kiwisdr.com). AUTOMAT alege singur unul liber, cât mai aproape; dacă pică, trece la altul. Atinge unul ca să-l fixezi.</div><ul></ul>`;
+    document.body.appendChild(box);
+    box.addEventListener('click', e => {
+      const a = e.target.closest('[data-a]')?.dataset.a, li = e.target.closest('li[data-id]');
+      if(a === 'close'){ box.classList.remove('show'); return; }
+      if(a === 'auto') pin('');
+      else if(li) pin(li.dataset.id);
+    });
+  }
+  box.classList.add('show');
+  renderPicker(true);
+  N.loadReceivers();
+}
+function pin(id){
+  N.pinReceiver(id);
+  box.classList.remove('show');
+  R.flash(id ? 'RX FIXAT' : 'RX AUTOMAT');
+  const S = R.S;
+  if(S.power && S.feed && R.isSdr(S.feed)){ S.feed = null; R.update(); }     // reconectare pe noul receptor
+}
+function renderPicker(loading){
+  if(!box) return;
+  let l = [];
+  try{ l = JSON.parse(N.receivers()); }catch(e){}
+  const ul = box.querySelector('ul');
+  if(!l.length){ ul.innerHTML = `<li>${loading ? 'Se încarcă lista…' : 'Lista nu se poate încărca acum.'}</li>`; return; }
+  ul.innerHTML = l.map(r => `<li data-id="${r.id.replace(/"/g, '')}" class="${r.pinned ? 'pin' : ''}">${r.pinned ? '● ' : ''}${r.name.replace(/</g, '&lt;')}${r.good ? ' ✓' : ''}
+    <small>${r.users}/${r.max} ascultători · ${r.km} km · SNR ${r.snr} dB</small></li>`).join('');
+}
+
+/* ---------------- program EiBi ---------------- */
+async function loadSchedule(){
+  let txt = '';
+  try{ txt = N.eibi(); }catch(e){}                                   // descărcat de aplicație (mai nou)
+  if(!txt){
+    try{ const r = await fetch('eibi.csv'); if(r.ok) txt = new TextDecoder('windows-1252').decode(await r.arrayBuffer()); }catch(e){}   // copia din APK
+  }
+  sched = EIBI.parse(txt);
+  R.dlog('EiBi: ' + sched.length + ' emisiuni pe 49–16 m');
+  refreshStations();
+}
+
+/* ---------------- legături ---------------- */
+function init(r){
+  R = r;
+  AIR_CH = [...R.CH]; AIR_FEEDS = [...R.FEEDS]; AIR_BANDS = [...CFG.bands];
+  buildButton(); buildDial(); lightTap();
+  return loadSchedule().then(() => {
+    if(store.get('band', 'AIR') === 'SW' && stations.length) setBand('SW', true);
+    else if(mem.AIR){ setBand('AIR', true); }
+    setInterval(refreshStations, 60000);                               // programul se schimbă la fix
+    try{ N.refreshEibi(EIBI.season()); }catch(e){}
+    addEventListener('visibilitychange', () => { if(document.hidden) remember(); });
+  });
+}
+
+return {
+  init,
+  get band(){ return band; },
+  onUpdate(){                                // la fiecare desenare a radioului: acul (și scala, dacă s-a schimbat postul)
+    if(band !== 'SW' || !dial) return;
+    const k = (R.S.feed ? R.S.feed.f : 0) + '|' + R.S.power;
+    if(k !== lastDraw){ lastDraw = k; drawDial(); } else placeNeedle();
+  },
+  onNative(ev){
+    if(ev.type === 'receivers') renderPicker(false);
+    if(ev.type === 'eibi') loadSchedule();
+    if(ev.type === 'measure'){ measured = new Map(Object.entries(ev.levels).map(([f, v]) => [+f, v])); refreshStations(); }
+  },
+  back(){ if(box && box.classList.contains('show')){ box.classList.remove('show'); return true; } return false; },
+  // pentru teste
+  _setBand: setBand, _stations: () => stations, _tuneTo: tuneTo,
+};
+})();
