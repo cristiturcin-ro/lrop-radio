@@ -51,7 +51,7 @@ class RadioService : MediaSessionService() {
                 /* handleAudioFocus = */ true)      // apel / alt player → pauză; după apel reia singur
             .setHandleAudioBecomingNoisy(true)      // căștile scoase → pauză
             .setWakeMode(C.WAKE_MODE_NETWORK)       // CPU + Wi-Fi treze cât cântă, și cu ecranul stins
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, ro.lrop.radio.kiwi.KiwiSession.PLAYER_START_MS.toInt(), 3_000).build())
+            .setLoadControl(NetLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 500, 3_000).build()))
             .build()
         player.repeatMode = Player.REPEAT_MODE_ALL
         reconnector = Reconnector(this, player)
@@ -70,6 +70,7 @@ class RadioService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, shown).setSessionActivity(open).build()
         ro.lrop.radio.kiwi.KiwiDirectory.init(this)
+        Net.init(this)
         h.post(gate)
         instance = this
         Radio.log("SERVICE START")

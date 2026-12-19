@@ -17,6 +17,8 @@ import kotlin.math.sqrt
 data class KiwiRx(
     val url: String, val name: String, val lat: Double, val lon: Double,
     val users: Int, val max: Int, val snr: Int, val loHz: Long = 0, val hiHz: Long = 30_000_000,
+    /** limită de timp pe utilizator („⏳ Limits”): deconectează după un timp */
+    val limits: Boolean = false, val uptimeDays: Double = 0.0,
 ) {
     val id get() = url.removePrefix("http://").removePrefix("https://").trimEnd('/')
     val distKm get() = KiwiDirectory.distKm(lat, lon)
@@ -24,9 +26,10 @@ data class KiwiRx(
 }
 
 /**
- * Receptoarele KiwiSDR publice din Europa (lista de pe kiwisdr.com, cu rezervă rx.linkfanel.net),
- * păstrată în cache 6 ore. Ordinea de încercare: receptorul fixat de tine → cel mai apropiat liber
- * (sub 150 km de București) → ultimul care a mers → restul, după SNR, loc liber și distanță. Cele ocupate stau deoparte 10 minute.
+ * Receptoarele KiwiSDR publice din toată lumea (lista de pe kiwisdr.com, cu rezervă rx.linkfanel.net),
+ * păstrată în cache 6 ore. Ordinea de încercare pe o zonă ([forZone]): pe EUROPA întâi cel mai apropiat
+ * liber de București (sub 150 km) → receptoarele fixate ale zonei ([Fixed]) → restul din zonă, după
+ * SNR, locuri, fără limită de timp și stabilitate. Cele ocupate sau căzute stau deoparte 10 minute.
  */
 object KiwiDirectory {
     private const val HOME_LAT = 44.43; private const val HOME_LON = 26.10      // București
@@ -55,7 +58,7 @@ object KiwiDirectory {
 
     fun markGood(rx: KiwiRx) { lastGood = rx.id; prefs()?.edit()?.putString("kiwi_last", rx.id)?.apply() }
     fun markBusy(rx: KiwiRx) = synchronized(busyUntil) { busyUntil[rx.id] = System.currentTimeMillis() + 10 * 60_000 }
-    private fun isBusy(rx: KiwiRx) = synchronized(busyUntil) { (busyUntil[rx.id] ?: 0) > System.currentTimeMillis() }
+    fun isBusy(rx: KiwiRx) = synchronized(busyUntil) { (busyUntil[rx.id] ?: 0) > System.currentTimeMillis() }
 
     /** blochează (rețea) – doar de pe firele de încărcare ale playerului */
     fun all(): List<KiwiRx> {
@@ -71,59 +74,58 @@ object KiwiDirectory {
                 http.newCall(Request.Builder().url(src).header("User-Agent", "LROP-Radio").build()).execute()
                     .use { if (it.isSuccessful) it.body?.string() else null }
             }.getOrNull() ?: continue
-            val parsed = europe(parse(body))
+            val parsed = parse(body)
             if (parsed.isNotEmpty()) {
                 list = parsed; loadedAt = System.currentTimeMillis()
                 runCatching { cache?.writeText(body) }
-                Radio.log("KIWI listă: ${parsed.size} receptoare în Europa ($src)")
+                Radio.log("KIWI listă: ${parsed.size} receptoare, ${europe(parsed).size} în Europa ($src)")
                 return
             }
         }
         if (list.isEmpty() && cache?.exists() == true) {
-            list = europe(parse(cache.readText())); loadedAt = System.currentTimeMillis() - MAX_AGE + 600_000   // reîncearcă în 10 min
+            list = parse(cache.readText()); loadedAt = System.currentTimeMillis() - MAX_AGE + 600_000   // reîncearcă în 10 min
             Radio.log("KIWI listă din cache: ${list.size} receptoare")
         }
         if (list.isEmpty()) Radio.log("KIWI: nu am putut lua lista de receptoare")
     }
 
-    fun candidates(fKhz: Double, n: Int = 5): List<KiwiRx> {
-        val l = all().filter { it.covers(fKhz) }
-        val pin = pinned?.let { p -> l.find { it.id == p } }
-        val good = lastGood?.let { g -> l.find { it.id == g } }
-        val free = l.filter { it.users < it.max && !isBusy(it) }
-        // un receptor din apropiere (București) bate orice SNR de la sute de km: e „antena ta”
-        val near = free.filter { it.distKm < NEAR_KM }.sortedBy { it.distKm }
-        val rest = free.sortedByDescending { score(it) }
-        return (listOfNotNull(pin) + near + listOfNotNull(good) + rest).distinctBy { it.id }.take(n)
-    }
-
     private const val NEAR_KM = 150.0
-
-    fun byId(id: String?): KiwiRx? = id?.let { i -> list.find { it.id == i } }
+    private fun free(r: KiwiRx) = r.users < r.max && !isBusy(r)
 
     /**
-     * Receptoarele pe care se măsoară posturile SW (cel mai bun pentru fiecare post câștigă):
-     * cel mai apropiat, cele mai bune din estul și centrul Europei, și 1–2 din vest
-     * (posturile vestice se aud mai bine de acolo). Doar libere, fără cele ocupate recent.
+     * Receptoarele de încercat pentru zona [zone], în ordine: (EUROPA) cel mai apropiat de București,
+     * principalul și rezervele fixate, apoi cel mai bun liber din zonă. Un receptor fixat care lipsește
+     * din lista publică (încărcată) e offline: îl sărim.
      */
-    fun measureSet(n: Int = 5, l: List<KiwiRx> = all()): List<KiwiRx> {
-        val free = l.filter { it.users < it.max && !isBusy(it) && it.covers(5900.0) && it.covers(17900.0) }
-        val nearest = free.minByOrNull { it.distKm }
-        val east = free.filter { it.distKm < 1500 }.sortedByDescending { score(it) }
-        val west = free.filter { it.lon < 10.0 }.sortedByDescending { it.snr + (it.max - it.users) * 0.5 }
-        return (listOfNotNull(nearest) + east.take(2) + west.take(2) + east.drop(2))
-            .distinctBy { it.id }.take(n)
+    fun forZone(zone: String, fKhz: Double, n: Int = 6): List<KiwiRx> {
+        val l = all()
+        val near = if (zone == "EU") l.filter { it.distKm < NEAR_KM && it.covers(fKhz) && free(it) }.sortedBy { it.distKm } else emptyList()
+        val fixed = Fixed.zone(zone).mapNotNull { e ->
+            val live = l.find { it.id == e.id }
+            when {
+                live != null -> live.takeIf { free(it) }
+                l.isEmpty() -> e.rx().takeIf { !isBusy(it) }       // fără listă: încercăm oricum
+                else -> null                                          // nu e în lista publică = offline
+            }
+        }.filter { it.covers(fKhz) }
+        val rest = l.filter { Fixed.zoneOf(it.lat, it.lon) == zone && it.covers(fKhz) && free(it) }.sortedByDescending { score(it) }
+        return (near + fixed + rest).distinctBy { it.id }.take(n)
     }
 
-    /** doar pentru teste */
-    fun setListForTest(l: List<KiwiRx>) { list = l; loadedAt = System.currentTimeMillis() }
+    fun byId(id: String?): KiwiRx? = id?.let { i -> list.find { it.id == i } ?: Fixed.ZONES.values.flatten().find { it.id == i }?.rx() }
 
-    fun score(r: KiwiRx) = r.snr - r.distKm / 300.0 + (r.max - r.users) * 0.5
+    /** doar pentru teste */
+    fun setListForTest(l: List<KiwiRx>) { list = l; loadedAt = System.currentTimeMillis(); synchronized(busyUntil) { busyUntil.clear() } }
+
+    /** pentru rezervele automate: sunet curat, locuri, fără limită de timp, stabil */
+    fun score(r: KiwiRx) = r.snr + minOf(r.max, 8) + (r.max - r.users) * 0.5 - (if (r.limits) 6 else 0) + minOf(r.uptimeDays, 14.0) * 0.5
 
     /** pentru lista de ales (apăsare lungă pe BAND) */
-    fun toJson(): String {
+    fun toJson(zone: String = "EU"): String {
         val pin = pinned
-        return JSONArray(list.sortedBy { it.distKm }.map {
+        val here = list.filter { Fixed.zoneOf(it.lat, it.lon) == zone }
+        val order = if (zone == "EU") here.sortedBy { it.distKm } else here.sortedByDescending { score(it) }
+        return JSONArray(order.map {
             JSONObject().put("id", it.id).put("name", it.name).put("users", it.users).put("max", it.max)
                 .put("snr", it.snr).put("km", it.distKm.toInt()).put("pinned", it.id == pin).put("good", it.id == lastGood)
         }).toString()
@@ -184,6 +186,8 @@ object KiwiDirectory {
             users = num("users") ?: 0, max = num("users_max") ?: 4, snr = num("snr") ?: 0,
             loHz = bands?.groupValues?.get(1)?.toLongOrNull() ?: 0,
             hiHz = bands?.groupValues?.get(2)?.toLongOrNull() ?: 30_000_000,
+            limits = (kv["sdr_hw"] ?: "").contains("Limit", true),
+            uptimeDays = (kv["uptime"]?.trim()?.toLongOrNull() ?: 0L) / 86400.0,
         )
     }
 }

@@ -13,8 +13,8 @@ let lastVol = -1, lastNoise = -1, lastSq = null;
 
 const freqTxt = f => f >= 30000 ? (f/1000).toFixed(3) + ' MHz' : f + ' kHz';
 // sursa fiecărui canal: stream direct, LiveATC, sau receptor KiwiSDR ales de partea nativă (kiwi://)
-// (c.kiwi = receptorul unde postul SW se aude cel mai bine acum, ales de SpectrumScanner)
-const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}` + (c.kiwi ? '&rx=' + encodeURIComponent(c.kiwi) : '')
+// (c.zone = zona aleasă pe SW: toate posturile ei merg pe receptorul fixat al zonei)
+const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}` + (c.zone ? '&z=' + c.zone : '')
                  : c.url || (c.mount ? CFG.streamBase + c.mount : null);
 const album = c => (c.rx ? 'KiwiSDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 

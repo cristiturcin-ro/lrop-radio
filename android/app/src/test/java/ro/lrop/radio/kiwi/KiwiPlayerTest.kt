@@ -78,7 +78,8 @@ class KiwiPlayerTest {
     @Before fun setUp() {
         server = MockWebServer(); repeat(6) { server.enqueue(kiwi()) }; server.start()
         val rx = KiwiRx(server.url("/").toString(), "Fals", 44.45, 26.10, 0, 8, 28)
-        KiwiTuner.candidatesFor = { listOf(rx) }
+        KiwiTuner.candidatesFor = { _, _ -> listOf(rx) }
+        KiwiDirectory.setListForTest(emptyList())
         KiwiTuner.linger = 20_000
         KiwiTuner.drop()
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -94,6 +95,7 @@ class KiwiPlayerTest {
     }
 
     @After fun tearDown() {
+        ro.lrop.radio.Net.forceMetered = null
         player.release(); KiwiTuner.drop(); timer.shutdownNow(); runCatching { server.shutdown() }
     }
 
@@ -188,5 +190,35 @@ class KiwiPlayerTest {
         assertEquals(0, player.currentMediaItemIndex)
         assertEquals(2, conns.get())
         player.stop()
+    }
+
+    @Test fun mobile_data_starts_with_more_buffer_and_rides_out_a_gap() {
+        // în mașină: playerul pornește de la ~2 s în buffer, iar un gol de rețea de 1,5 s nu se aude
+        ro.lrop.radio.Net.forceMetered = true
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        player.release()
+        player = ExoPlayer.Builder(ctx)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { KiwiDataSource() }))
+            .setLoadControl(ro.lrop.radio.NetLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 500, 3_000).build()))
+            .build()
+        player.setMediaItem(MediaItem.Builder().setUri(Uri.parse("kiwi://sdr?f=5955&m=am")).setMimeType(MimeTypes.AUDIO_WAV).build())
+        player.playWhenReady = true; player.prepare()
+        val start = until(8000) { ready }
+        println("PORNIRE PE DATE MOBILE: $start ms")
+        assertTrue("pornirea pe date mobile a durat $start ms", start in 1700..4000)
+        player.stop()
+
+        val (s, g) = KiwiTuner.acquire(6005.0, "am")
+        val buf = ByteArray(4096)
+        var t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 3000) s.read(buf, 0, buf.size, g)       // playerul a pornit
+        pauseUntil = System.currentTimeMillis() + 1500
+        t0 = System.currentTimeMillis()
+        var minAhead = Long.MAX_VALUE
+        while (System.currentTimeMillis() - t0 < 2000) { s.read(buf, 0, buf.size, g); minAhead = minOf(minAhead, s.aheadMs(g)) }
+        println("DATE MOBILE, GOL 1500 ms → minim ${minAhead} ms în față, umpleri ${s.gaps}")
+        assertTrue("playerul a rămas fără sunet (minim $minAhead ms)", minAhead > 50)
+        assertEquals("gol umplut cu liniște, deși era sunet în rezervă", 0, s.gaps)
+        KiwiTuner.release(s)
     }
 }

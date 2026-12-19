@@ -97,12 +97,28 @@ function parse(text){
 const forEurope = t => /\bEu|\bCEu|\bEEu|\bSEu|\bWEu|\bROU|\bBal|\bMEu|SEE/.test(t);
 // zona care, în principiu, se prinde bine din București: Europa + Orientul Mijlociu, Africa de Nord, Caucaz
 const forUs = t => forEurope(t) || /\bME\b|\bNAf|\bCau/.test(t);
-function activeNow(list, now = new Date()){
+// zonele de pe SCAN ținut apăsat: spre ce zonă emite postul (EiBi „Target”); receptorul e tot acolo
+const ZONES = [
+  { id:'EU', name:'EUROPA',  test: forUs },
+  { id:'AF', name:'AFRICA',  test: t => /Af\b|\bAf|NAf|WAf|EAf|SAf|CAf/.test(t) },
+  { id:'AS', name:'ASIA',    test: t => /\bAs|SAs|EAs|SEA|CAs|\bJ\b|\bCHN|\bIND|\bINS|\bPHL|\bTHA|\bKOR|\bTWN/.test(t) },
+  { id:'NA', name:'AM.NORD', test: t => /NAm|\bUSA|\bCAN|\bCNA|\bENA|\bWNA|\bMEX/.test(t) },
+  { id:'SA', name:'AM.SUD',  test: t => /SAm|LAm|CAm|\bAm\b|\bB\b|\bARG|\bCLM|\bPRU|\bCUB/.test(t) },
+  { id:'OC', name:'OCEANIA', test: t => /\bOc|\bAUS|\bNZL|\bPac|\bPNG/.test(t) },
+];
+// limbile de pe STEP ținut apăsat (codurile EiBi; o emisiune poate avea mai multe: „E,F”)
+const LANGS = [
+  { id:'',   name:'TOATE' },   { id:'RO', name:'ROMÂNĂ' },   { id:'E', name:'ENGLEZĂ' },  { id:'F', name:'FRANCEZĂ' },
+  { id:'I',  name:'ITALIANĂ' },{ id:'D',  name:'GERMANĂ' },  { id:'S', name:'SPANIOLĂ' },
+];
+const speaks = (lang, id) => !id || (lang || '').split(/[,\/ ;+-]+/).includes(id);
+function activeNow(list, now = new Date(), zone = 'EU'){
+  const inZone = (ZONES.find(z => z.id === zone) || ZONES[0]).test;
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
   const dow = (now.getUTCDay() + 6) % 7 + 1;
   const byF = new Map();
   for(const e of list){
-    if(!onTime(e.time, mins) || !onDay(e.days, dow) || !forUs(e.target)) continue;
+    if(!onTime(e.time, mins) || !onDay(e.days, dow) || !inZone(e.target)) continue;
     const old = byF.get(e.f);
     if(!old || (forEurope(e.target) && !forEurope(old.target))) byF.set(e.f, e);
   }
@@ -116,5 +132,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, cityOf, season, onDay, onTime, forUs };
+return { BANDS, bandOf, parse, activeNow, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks };
 })();

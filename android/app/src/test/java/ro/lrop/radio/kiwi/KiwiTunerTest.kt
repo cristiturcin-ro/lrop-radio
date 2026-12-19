@@ -54,12 +54,33 @@ class KiwiTunerTest {
         near = KiwiRx(url, "KN6KEZ București", 44.45, 26.10, 1, 8, 28)
         far = KiwiRx("http://far.example:8073", "Departe", 47.19, 18.41, 1, 8, 32)
         KiwiTuner.linger = 300
-        KiwiTuner.retryDelay = 10
-        KiwiTuner.candidatesFor = { listOf(near) }
+        KiwiTuner.openTimeout = 600
+        KiwiTuner.candidatesFor = { _, _ -> listOf(near) }
+        KiwiDirectory.setListForTest(emptyList())
         KiwiTuner.drop()
     }
 
-    @After fun tearDown() { KiwiTuner.drop(); timer.shutdownNow(); runCatching { server.shutdown() } }
+    @After fun tearDown() {
+        KiwiTuner.drop(); KiwiTuner.openTimeout = 5000; timer.shutdownNow(); runCatching { server.shutdown() }
+        extra.forEach { runCatching { it.shutdown() } }
+    }
+
+    private val extra = ArrayList<MockWebServer>()
+    /** un receptor care acceptă conexiunea dar nu dă sunet (sau spune că e plin) */
+    private fun bad(name: String, busy: Boolean): KiwiRx {
+        val srv = MockWebServer(); extra += srv
+        repeat(4) {
+            srv.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (busy) webSocket.send("MSG too_busy=4".toByteArray().toByteString())
+                }
+            }))
+        }
+        srv.start()
+        return KiwiRx(srv.url("/").toString(), name, 50.0, 10.0, 0, 8, 30)
+    }
+    /** același server ca `near`, dar alt id (alt „receptor”) */
+    private fun twin(name: String) = KiwiRx(server.url("/").toString().replace("localhost", "127.0.0.1"), name, 52.2, 6.9, 1, 8, 30)
 
     private fun drain(s: KiwiSession, g: Int): Int {
         val buf = ByteArray(4096)
@@ -107,21 +128,53 @@ class KiwiTunerTest {
         assertEquals(Triple("am", -4000, 4000), KiwiSession.tuning("am", false))
     }
 
-    @Test fun nearest_receiver_first() {
-        KiwiDirectory.setListForTest(listOf(far, near))
-        assertEquals("KN6KEZ București", KiwiDirectory.candidates(5955.0).first().name)
+    @Test fun zone_order_nearest_then_fixed_then_best_of_zone() {
+        val fixedEu = Fixed.zone("EU").first()
+        val fixed = KiwiRx(fixedEu.url, fixedEu.name, fixedEu.lat, fixedEu.lon, 1, 8, 20)
+        val other = KiwiRx("http://other.example:8073", "Alt EU", 48.0, 16.0, 1, 8, 40)
+        val africa = KiwiRx("http://af.example:8073", "Africa", -1.0, 36.0, 1, 8, 35)
+        val full = KiwiRx("http://full.example:8073", "Plin", 46.0, 20.0, 8, 8, 50)
+        KiwiDirectory.setListForTest(listOf(far, other, africa, fixed, near, full))
+        assertEquals(listOf("KN6KEZ București", fixedEu.name, "Alt EU", "Departe"), KiwiDirectory.forZone("EU", 5955.0).map { it.name })
+        assertEquals(listOf("Africa"), KiwiDirectory.forZone("AF", 5955.0).map { it.name })   // nimic din Europa
     }
 
-    @Test fun station_goes_to_the_receiver_where_it_sounds_best() {
-        val other = KiwiRx(server.url("/").toString().replace("localhost", "127.0.0.1"), "Olanda", 52.2, 6.9, 1, 8, 30)
-        KiwiTuner.rxFor = { id -> listOf(near, other).find { it.id == id } }
-        val (a, _) = KiwiTuner.acquire(5955.0, "am", near.id)
-        val (b, _) = KiwiTuner.acquire(6005.0, "am", near.id)
-        assertSame(a, b)                                    // același receptor: doar acord
-        val (c, _) = KiwiTuner.acquire(7220.0, "am", other.id)
-        assertNotSame(a, c)                                 // alt receptor: conexiune nouă acolo
-        assertEquals("Olanda", c.rx.name)
+    @Test fun silent_primary_goes_to_reserve_and_stays_there() {
+        val silent = bad("Mut", busy = false)
+        KiwiTuner.candidatesFor = { _, _ -> listOf(silent, near).filter { !KiwiDirectory.isBusy(it) } }
+        val (a, _) = KiwiTuner.acquire(5955.0, "am")
+        assertEquals("KN6KEZ București", a.rx.name)
+        val (b, _) = KiwiTuner.acquire(6005.0, "am")
+        assertSame(a, b)                                    // schimbarea postului: doar acord
+        assertEquals(1, conns.get())
+    }
+
+    @Test fun busy_primary_goes_to_reserve() {
+        val busy = bad("Plin", busy = true)
+        KiwiTuner.candidatesFor = { _, _ -> listOf(busy, near).filter { !KiwiDirectory.isBusy(it) } }
+        assertEquals("KN6KEZ București", KiwiTuner.acquire(5955.0, "am").first.rx.name)
+    }
+
+    @Test fun two_drops_in_a_row_go_to_reserve() {
+        val other = twin("Rezerva")
+        KiwiTuner.candidatesFor = { _, _ -> listOf(near, other).filter { !KiwiDirectory.isBusy(it) } }
+        val (a, _) = KiwiTuner.acquire(5955.0, "am")
+        assertEquals("KN6KEZ București", a.rx.name)
+        a.close()                                           // cade o dată → tot pe el
+        val (b, _) = KiwiTuner.acquire(5955.0, "am")
+        assertEquals("KN6KEZ București", b.rx.name)
+        b.close()                                           // a doua oară la rând → rezerva
+        val (c, _) = KiwiTuner.acquire(5955.0, "am")
+        assertEquals("Rezerva", c.rx.name)
+    }
+
+    @Test fun zone_change_goes_to_that_zones_receiver() {
+        val other = twin("Africa de Sud")
+        KiwiTuner.candidatesFor = { _, z -> if (z == "AF") listOf(other) else listOf(near) }
+        val (a, _) = KiwiTuner.acquire(5955.0, "am", "EU")
+        val (b, _) = KiwiTuner.acquire(6005.0, "am", "AF")
+        assertEquals("KN6KEZ București", a.rx.name)
+        assertEquals("Africa de Sud", b.rx.name)
         assertEquals(2, conns.get())
-        KiwiTuner.rxFor = { KiwiDirectory.byId(it) }
     }
 }
