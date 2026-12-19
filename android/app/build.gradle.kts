@@ -59,7 +59,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 tasks.named("preBuild") { dependsOn(copyWeb) }
@@ -73,5 +76,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")   // un KiwiSDR fals pentru teste      // org.json-ul Android nu există în testele JVM
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")   // un KiwiSDR fals pentru teste
+    testImplementation("org.robolectric:robolectric:4.14.1")             // ExoPlayer real în testele JVM
+    testImplementation("androidx.media3:media3-test-utils-robolectric:1.5.1")
+    testImplementation("androidx.media3:media3-test-utils:1.5.1")
+    testImplementation("androidx.test:core:1.6.1")      // org.json-ul Android nu există în testele JVM
 }

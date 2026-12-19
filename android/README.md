@@ -16,9 +16,13 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 
 ## Ce e diferit față de site
 - **BAND** (în locul lui LIGHT): AIR ⇄ SW. Lumina = o atingere scurtă pe afișaj.
-- Apăsare lungă pe **BAND**: alegi receptorul KiwiSDR (sau AUTOMAT).
-- Pe SW: atingi un oraș pe scală → acul se mută acolo. ◀ ▶ și SCAN trec doar prin posturile aprinse
-  (în programul EiBi și măsurate cu ≥ 10 dB peste zgomot în spectrul receptorului).
+- Apăsare lungă pe **BAND**: fixezi un receptor KiwiSDR, sau AUTOMAT.
+- **AUTOMAT** (implicit): la fiecare 10 minute aplicația măsoară posturile pe până la 5 receptoare
+  (cel mai apropiat, cele mai bune din estul și centrul Europei, 1–2 din vest). Fiecare post se ascultă
+  de pe receptorul unde se aude cel mai bine atunci. Pe același receptor, schimbarea postului e doar
+  un acord nou pe aceeași conexiune (sub o secundă).
+- Pe SW, scala arată doar benzile și posturile care se aud acum (în programul EiBi și măsurate cu
+  ≥ 10 dB peste zgomot). Atingi un oraș → acul se mută acolo. ◀ ▶ și SCAN trec doar prin ele.
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.
 

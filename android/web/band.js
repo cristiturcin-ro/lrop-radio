@@ -4,6 +4,8 @@
    - Pe SW, în locul grilei difuzorului apare scala: orașe pe benzile 49m–16m, după programul EiBi;
      acul arată postul curent; atingi un oraș → acul se mută acolo și radioul se acordă.
    - ◀ ▶ și SCAN trec doar prin posturile aprinse (lista CH a radioului = posturile aprinse).
+   - Pe scală rămân doar benzile și posturile care se aud acum (măsurate pe până la 5 receptoare);
+     fiecare post se ascultă de pe receptorul unde se aude cel mai bine (c.kiwi → kiwi://…&rx=).
    - Fiecare bandă își ține minte ultimul post.
    - Apăsare lungă pe BAND = alegi receptorul KiwiSDR (sau AUTOMAT).
    Lucrează pe interiorul radioului (R, dat de mobile.html prin LROP_APP.init). */
@@ -20,6 +22,7 @@ let sched = [];                       // tot programul EiBi din benzile scalei
 let stations = [];                    // ce e în eter acum (obiecte-canal, stabile între reîmprospătări)
 const objs = new Map();               // cheie → obiect-canal (S.feed rămâne același obiect)
 let measured = null;                  // etapa 5: Map f → dB peste zgomot (null = încă nemăsurat)
+const HEARD_DB = 10;
 const mem = store.get('bandmem', { AIR:null, SW:null });
 
 /* ---------------- lista de posturi SW ---------------- */
@@ -34,7 +37,8 @@ function toChannel(e){
   }
   return c;
 }
-const isLit = c => !measured || (measured.get(c.f) ?? 99) >= 10;   // aprins: în program ȘI auzit (nemăsurat = după program)
+const heard = c => !!measured && (measured.get(c.f) ?? -99) >= HEARD_DB;   // măsurat și auzit acum
+const isLit = c => !measured || heard(c);   // în lista radioului: tot programul până la prima măsurătoare, apoi doar ce se aude
 function refreshStations(){
   stations = EIBI.activeNow(sched).map(toChannel);
   report();
@@ -158,7 +162,9 @@ const css = `
 .needle{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:#ff3b2f;
   box-shadow:0 0 6px rgba(255,60,40,.85);transition:left .6s cubic-bezier(.3,.7,.2,1);pointer-events:none;display:none}
 .needle.show{display:block}
-.dial .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:20px/1 "VT323",monospace;color:#8a6d45}
+.dial .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:20px/1 "VT323",monospace;color:#8a6d45;pointer-events:none}
+.dial .msg.small{inset:auto 10px 4px auto;font-size:14px;color:#a07a45;animation:dialblink 1.2s steps(2) infinite}
+@keyframes dialblink{50%{opacity:.35}}
 #pad .btn small b{color:#fff2dc;font-weight:700}
 .rxbox{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:rgba(10,8,4,.97);color:#ffb347;
   padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));font:600 15px/1.2 "Barlow Condensed"}
@@ -190,27 +196,37 @@ function showDial(on){
   dial.classList.toggle('show', on);
   if(on) drawDial();
 }
-const prio = c => (R.S.feed === c || (!R.S.feed && R.S.freq === c.f) ? 1000 : 0) + (isLit(c) ? 100 : 0) + (measured ? (measured.get(c.f) || 0) : 0) + (/^[A-ZĂÂÎȘȚ ]+$/.test(c.city) ? 1 : 0);
+const prio = c => (R.S.feed === c || (!R.S.feed && R.S.freq === c.f) ? 1000 : 0) + (heard(c) ? 100 : 0) + (measured ? (measured.get(c.f) || 0) : 0) + (/^[A-ZĂÂÎȘȚ ]+$/.test(c.city) ? 1 : 0);
 function drawDial(){
   if(!dial || !dial.classList.contains('show')) return;
   const S = R.S;
   dial.classList.toggle('on', S.power);
   dial.querySelector('.msg')?.remove();
-  if(!stations.length){ const m = document.createElement('div'); m.className = 'msg'; m.textContent = 'FĂRĂ PROGRAM EiBi'; dial.appendChild(m); }
+  const say = t => { const m = document.createElement('div'); m.className = 'msg' + (t.small ? ' small' : ''); m.textContent = t.text; dial.appendChild(m); };
+  // pe scală: doar posturile care se aud acum (+ cel ascultat), doar pe benzile unde se aude ceva
+  const shown = c => !measured || heard(c) || S.feed === c;
+  if(!stations.length) say({ text:'FĂRĂ PROGRAM EiBi' });
+  else if(!measured) say({ text:'MĂSOR BENZILE…', small:true });
+  for(const r of rows) r.el.style.display = !measured || stations.some(c => c.band === r.b.m && shown(c)) ? '' : 'none';
+  if(measured && stations.length && rows.every(r => r.el.style.display === 'none')) say({ text:'NU SE AUDE NIMIC ACUM' });
   for(const r of rows){
+    if(r.el.style.display === 'none') continue;
     const w = r.tr.clientWidth || 300;
-    const here = stations.filter(c => c.band === r.b.m);
+    const here = stations.filter(c => c.band === r.b.m && shown(c));
     const x = f => (f - r.b.lo) / (r.b.hi - r.b.lo) * w;
-    let html = here.map(c => `<i class="tk${isLit(c) ? ' lit' : ''}" style="left:${x(c.f).toFixed(1)}px"></i>`).join('');
-    // etichetele: cele aprinse și cu semnal mai bun primele, fără să se suprapună
-    const placed = [];
+    let html = here.map(c => `<i class="tk${heard(c) ? ' lit' : ''}" style="left:${x(c.f).toFixed(1)}px"></i>`).join('');
+    // etichetele: cele aprinse și cu semnal mai bun primele, fără să se suprapună;
+    // când rândul e înalt (puține benzi deschise) se pun pe mai multe niveluri
+    const levels = Math.max(1, Math.min(3, Math.floor(((r.tr.clientHeight || 14) - 4) / 12)));
+    const placed = [...Array(levels)].map(() => []);
     for(const c of [...here].sort((a, b) => prio(b) - prio(a))){
       const cx = x(c.f), half = c.city.length * 2.55 + 3;
       const a = Math.max(half, Math.min(w - half, cx));
-      if(placed.some(([p, h]) => Math.abs(p - a) < h + half)) continue;
-      placed.push([a, half]);
+      const lv = placed.findIndex(l => !l.some(([p, h]) => Math.abs(p - a) < h + half));
+      if(lv < 0) continue;
+      placed[lv].push([a, half]);
       const now = S.feed === c;
-      html += `<span class="lb${isLit(c) ? ' lit' : ''}${now ? ' now' : ''}" style="left:${a.toFixed(1)}px">${c.city}</span>`;
+      html += `<span class="lb${heard(c) ? ' lit' : ''}${now ? ' now' : ''}" style="left:${a.toFixed(1)}px;bottom:${4 + lv * 12}px">${c.city}</span>`;
     }
     r.tr.innerHTML = html;
     r.el.classList.toggle('cur', S.freq >= r.b.lo && S.freq <= r.b.hi);
@@ -230,7 +246,7 @@ function onDialTap(e){
   const t = r.tr.getBoundingClientRect();
   const f = r.b.lo + (e.clientX - t.left) / t.width * (r.b.hi - r.b.lo);
   const here = stations.filter(c => c.band === r.b.m);
-  const pool = here.filter(isLit).length ? here.filter(isLit) : here;
+  const pool = here.filter(isLit).length ? here.filter(isLit) : here;   // după măsurare: doar ce se aude
   if(!pool.length) return;
   tuneTo(pool.reduce((b, c) => Math.abs(c.f - f) < Math.abs(b.f - f) ? c : b));
 }
@@ -250,7 +266,7 @@ function openPicker(){
   if(!box){
     box = document.createElement('div'); box.className = 'rxbox';
     box.innerHTML = `<div class="bar"><span>RECEPTOR KIWISDR · SW și HF</span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
-      <div class="hint">BAND = AIR ⇄ SW. Receptoare publice din Europa (lista kiwisdr.com). AUTOMAT alege singur unul liber, cât mai aproape; dacă pică, trece la altul. Atinge unul ca să-l fixezi.</div><ul></ul>`;
+      <div class="hint">BAND = AIR ⇄ SW. Receptoare publice din Europa (lista kiwisdr.com). AUTOMAT = fiecare post se ascultă de pe receptorul unde se aude cel mai bine acum (măsurat la 10 minute pe până la 5 receptoare); dacă pică, trece la altul. Atinge unul ca să-l fixezi.</div><ul></ul>`;
     document.body.appendChild(box);
     box.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a, li = e.target.closest('li[data-id]');
@@ -280,6 +296,21 @@ function renderPicker(loading){
     <small>${r.users}/${r.max} ascultători · ${r.km} km · SNR ${r.snr} dB</small></li>`).join('');
 }
 
+/* ---------------- măsurătoarea: ce se aude și de pe ce receptor ---------------- */
+function applyMeasure(ev){
+  measured = new Map(Object.entries(ev.levels || {}).map(([f, v]) => [+f, v]));
+  const rx = ev.rx || {}, names = ev.names || {};
+  const S = R.S;
+  for(const c of objs.values()){
+    const id = rx[c.f];
+    // postul ascultat acum rămâne pe receptorul lui (altfel s-ar reconecta în mijlocul emisiunii)
+    if(id && !(S.power && S.feed === c)) c.kiwi = id;
+  }
+  const n = [...measured.values()].filter(v => v >= HEARD_DB).length;
+  R.dlog(`SPECTRU: ${n} posturi se aud · ` + Object.values(names).join(', '));
+  refreshStations();
+}
+
 /* ---------------- program EiBi ---------------- */
 async function loadSchedule(){
   let txt = '';
@@ -298,6 +329,7 @@ function init(r){
   AIR_CH = [...R.CH]; AIR_FEEDS = [...R.FEEDS]; AIR_BANDS = [...CFG.bands];
   buildButton(); buildDial(); lightTap();
   return loadSchedule().then(() => {
+    try{ const m = N.lastMeasure && N.lastMeasure(); if(m) applyMeasure(JSON.parse(m)); }catch(e){}   // pagina reîncărcată
     if(store.get('band', 'AIR') === 'SW' && stations.length) setBand('SW', true);
     else if(mem.AIR){ setBand('AIR', true); }
     setInterval(refreshStations, 60000);                               // programul se schimbă la fix
@@ -317,7 +349,7 @@ return {
   onNative(ev){
     if(ev.type === 'receivers') renderPicker(false);
     if(ev.type === 'eibi') loadSchedule();
-    if(ev.type === 'measure'){ measured = new Map(Object.entries(ev.levels).map(([f, v]) => [+f, v])); refreshStations(); }
+    if(ev.type === 'measure') applyMeasure(ev);
   },
   back(){ if(box && box.classList.contains('show')){ box.classList.remove('show'); return true; } return false; },
   // pentru teste
