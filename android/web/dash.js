@@ -334,7 +334,8 @@ function update(){
     set('country', `${c ? EIBI.countryName(c.itu) : '—'} · ${B.langName()} ${B.langEmpty ? 0 : B.stations.filter(B.isLit).length}`);
     const ri = json(() => N.rxInfo(), {});
     const role = ri.role && ri.role !== 'LOCAL' && ri.role !== 'AUTOMAT' ? ri.role + ' · ' : '';
-    set('rx', ri.name ? `${role}${ri.users >= 0 ? ri.users + ' ASC. · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
+    const far = ri.km >= 0 ? `${ri.km} KM · ` : '';                 // distanța până la emițător / zona-țintă
+    set('rx', ri.name ? `${role}${far}${ri.users >= 0 ? ri.users + ' ASC. · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
     dbm = live ? LROP_APP.sdr.dbm : null;
   } else {
     $('.ch .tag').textContent = S.chMode ? 'CH' : 'VFO';

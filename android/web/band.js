@@ -11,7 +11,7 @@
    - Apăsare lungă pe BAND = alegi receptorul KiwiSDR (sau AUTOMAT).
    Lucrează pe interiorul radioului (R, dat de mobile.html prin LROP_APP.init). */
 window.LROP_BAND = (() => {
-document.write('<script src="dash.js"><\/script>');   // afișajul (AIR și SW; se încarcă imediat după band.js)
+document.write('<script src="dash.js"><\/script><script src="eibi-sites.js"><\/script>');   // afișajul (AIR și SW) și emițătoarele EiBi
 const N = window.LropNative, CFG = window.RADIO_CONFIG;
 const SWBAND = { name:'SW', lo:5900, hi:17900, mode:'AM', step:5 };
 const store = {

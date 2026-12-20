@@ -139,18 +139,43 @@ const TARGET = {
   NIn:[28,77], SIn:[12,78], NOc:[10,150], CIS:[55,50], Tib:[31,88], NAs:[60,90], SOc:[-40,170], EOc:[-15,-150], Tas:[-42,147], As:[30,90],
   NAO:[45,-30], CNA:[45,-90], SSD:[7,30],
 };
-// locul unde se ascultă o emisiune: 'EU' = receptoarele Europei (spre noi), altfel { lat, lon }
+// emițătorul unei emisiuni (EiBi Remarks: „c” = emițătorul c al țării, „/USA-o” = emițătorul o din SUA,
+// nimic = emițătorul principal al țării), din eibi-sites.js; null dacă nu se știe
+function siteOf(e){
+  const S = window.EIBI_SITES || {}, m = /^\/([A-Z]{1,3})(?:-([A-Za-z0-9]{1,3}))?$/.exec(e.site || '');
+  const [itu, code] = m ? [m[1], m[2] || ''] : [e.itu, /^[A-Za-z0-9]{1,3}$/.test(e.site || '') ? e.site : ''];
+  const c = S[itu] && S[itu][code];
+  return c ? { lat:c[0], lon:c[1] } : null;
+}
+const r1 = x => Math.round(x * 10) / 10;
+// locul unde se ascultă o emisiune: 'EU' = receptoarele Europei (spre noi), altfel { lat, lon }:
+// posturile locale (ținta = țara lor) lângă emițător, celelalte în zona spre care emit
 function placeOf(e){
   const t = (e.target || '').trim();
   if(forUs(t)) return 'EU';
+  const s = siteOf(e), here = s && { lat:r1(s.lat), lon:r1(s.lon), site:true };
+  if(here && (!t || t === e.itu)) return here;
   const c = COUNTRY[t] || TARGET[t] || TARGET[t.split(/[,\s]/)[0]] || (!t ? COUNTRY[e.itu] : null);
-  if(c && (c[0] || c[1])) return { lat:c[0], lon:c[1] };
-  const k = Object.keys(TARGET).find(k => new RegExp('\\b' + k).test(t));
-  return k ? { lat:TARGET[k][0], lon:TARGET[k][1] } : 'EU';
+  const k = !(c && (c[0] || c[1])) && Object.keys(TARGET).find(k => new RegExp('\\b' + k).test(t));
+  const tgt = c && (c[0] || c[1]) ? { lat:c[0], lon:c[1] } : k ? { lat:TARGET[k][0], lon:TARGET[k][1] } : null;
+  if(!tgt) return here || 'EU';
+  // emisiune regională (emițătorul la < 1500 km de centrul țintei): lângă emițător; altfel în zona-țintă
+  return here && kmBetween(s.lat, s.lon, tgt.lat, tgt.lon) < REGIONAL_KM ? here : tgt;
+}
+const REGIONAL_KM = 1500;
+function kmBetween(a, b, c, d){
+  const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
 }
 const countryName = itu => (COUNTRY[itu] || [0, 0, itu])[2];
 // nu sunt radiodifuzori: meteo, numere, balize, bruiaj, semnal orar, militari
 const UTILITY = /volmet|numbers|\bspy\b|marker|jammer|\bwx\b|meteo|\bfax\b|control|navy|coast ?guard|military|ejercito|air ?force|\bwwvh?\b|\bchu\b|time sig|\bVM[CW]\b|news service|beacon|\brttys?\b|digital|\bLOL\b|radio rural/i;
+// posturi religioase: nu intră ca post local al unei țări
+const RELIGIOUS = /mission[aá]r|evang[eé]l|gospel|christ|crist[oa]|igreja|iglesia|church|b[ií]bli|\bbible|faith|jesus|\bdeus\b|\bdios\b|adventist|novo tempo|aparecida|cat[oó]lic|ministr|new life|living water|reach beyond|\bHCJB\b|\bFEBC\b|\bELWA\b|\bKNLS\b|\bMWV\b|world voice|\bWEWN\b|\bEWTN\b|\bWHRI\b|\bWWCR\b/i;
+// posturi de știri / radioul public național: întâi, ca post local al unei țări
+const NEWS = /naci?onal|national|nasional|\bnews\b|not[ií]cias|informa|state radio|voice of|exterior|\bR(adio)?\.? ?\w+ Int|\b(RTM|RTV|RNE|SLBS|ZBC|ZNBC|NBC|PBS|ORTM|RTB)\b|radyo pilipinas|myanma radio|radio cairo/i;
+const plain = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const isNews = (name, itu) => NEWS.test(name) || plain(name).includes(plain(countryName(itu)).slice(0, 5));
 // WORLD: marii radiodifuzori internaționali + cei mici dar importanți (un singur post chinezesc: CRI)
 const WORLD = [
   [/Voice of America|\bVOA\b/i, 'VOICE OF AMERICA'], [/\bBBC\b/i, 'BBC WORLD SERVICE'], [/R(adio)? Exterior/i, 'RADIO EXTERIOR ESPAÑA'],
@@ -190,7 +215,7 @@ function worldNow(list, now = new Date()){
       big.get(w)[k].push(at(e, { world:w, group:w }));
       continue;
     }
-    if(!COUNTRY[e.itu] || e.itu === 'CLA') continue;
+    if(!COUNTRY[e.itu] || e.itu === 'CLA' || RELIGIOUS.test(e.station)) continue;
     seen.add(e.f);
     if(!local.has(e.itu)) local.set(e.itu, new Map());
     const st = local.get(e.itu), name = e.station.toUpperCase();
@@ -200,12 +225,13 @@ function worldNow(list, now = new Date()){
   const out = [];
   // marii radiodifuzori: spre Europa dacă au, altfel cealaltă emisiune (ascultată în zona ei)
   for(const o of big.values()) out.push(...(o.EU.length ? o.EU : o.X));
-  // câte un post pentru fiecare altă țară: întâi cel local (ținta = țara lui), apoi cel cu cele mai multe frecvențe acum
+  // câte un post pentru fiecare altă țară (fără cele religioase): întâi știrile / radioul public,
+  // apoi cel local (ținta = țara lui), apoi cel cu cele mai multe frecvențe acum
   for(const [itu, st] of local){
     if(bigItu.has(itu) || (itu === 'CHN')) continue;                 // China: doar CRI
     const home = e => e.target === itu || !e.target;
     const best = [...st.entries()].sort((a, b) =>
-      (b[1].some(home) - a[1].some(home)) || (b[1].length - a[1].length) || a[0].localeCompare(b[0]))[0];
+      (isNews(b[0], itu) - isNews(a[0], itu)) || (b[1].some(home) - a[1].some(home)) || (b[1].length - a[1].length) || a[0].localeCompare(b[0]))[0];
     const [name, es] = best;
     // orașul: capitala țării (numele postului poate semăna cu al altuia, ex. „RRI Cusco”, „RTM”)
     out.push(...es.map(e => at(e, { world: name, group: 'C:' + itu, city: CAPITAL[itu] || countryName(itu) })));
@@ -247,5 +273,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, countryName, COUNTRY, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
+return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, siteOf, countryName, COUNTRY, RELIGIOUS, NEWS, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
 })();

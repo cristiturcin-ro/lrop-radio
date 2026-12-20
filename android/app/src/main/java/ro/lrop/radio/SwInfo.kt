@@ -15,6 +15,8 @@ internal fun rxInfoJson(): String {
         .put("users", live?.users ?: -1)
         .put("role", if (s != null) KiwiTuner.role else "")
         .put("zone", KiwiTuner.zone)
+        // distanța de la locul postului (emițător / zona-țintă) până la receptor; -1 pe receptoarele Europei
+        .put("km", s?.let { cur -> KiwiTuner.at(KiwiTuner.currentPlace)?.let { (la, lo) -> ro.lrop.radio.kiwi.KiwiDirectory.km(la, lo, cur.rx.lat, cur.rx.lon).toInt() } } ?: -1)
         .toString()
 }
 
