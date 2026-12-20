@@ -137,14 +137,19 @@ object KiwiDirectory {
     /** pentru rezervele automate: sunet curat, locuri, fără limită de timp, stabil */
     fun score(r: KiwiRx) = r.snr + minOf(r.max, 8) + (r.max - r.users) * 0.5 - (if (r.limits) 6 else 0) + minOf(r.uptimeDays, 14.0) * 0.5
 
-    /** pentru lista de ales (apăsare lungă pe BAND) */
-    fun toJson(zone: String = "EU"): String {
+    /** pentru lista de ales (apăsare lungă pe BAND): receptoarele zonei, sau cu [all] toată lista publică
+     *  (pentru căutarea după țară: cele cu locuri întâi, apoi scorul) */
+    fun toJson(zone: String = "EU", all: Boolean = false): String {
         val pin = pinned
-        val here = list.filter { Fixed.zoneOf(it.lat, it.lon) == zone }
-        val order = if (zone == "EU") here.sortedBy { it.distKm } else here.sortedByDescending { score(it) }
+        val order = if (all) list.sortedWith(compareBy<KiwiRx> { if (it.users < it.max) 0 else 1 }.thenByDescending { score(it) })
+        else {
+            val here = list.filter { Fixed.zoneOf(it.lat, it.lon) == zone }
+            if (zone == "EU") here.sortedBy { it.distKm } else here.sortedByDescending { score(it) }
+        }
         return JSONArray(order.map {
-            JSONObject().put("id", it.id).put("name", it.name).put("users", it.users).put("max", it.max)
-                .put("snr", it.snr).put("km", it.distKm.toInt()).put("pinned", it.id == pin).put("good", it.id == lastGood)
+            JSONObject().put("id", it.id).put("name", it.name).put("loc", it.loc).put("users", it.users).put("max", it.max)
+                .put("full", it.users >= it.max).put("snr", it.snr).put("km", it.distKm.toInt())
+                .put("pinned", it.id == pin).put("good", it.id == lastGood)
         }).toString()
     }
 

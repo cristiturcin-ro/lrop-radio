@@ -201,7 +201,12 @@ const css = `
 .rxbox ul{flex:1;margin:0;padding:0;list-style:none;overflow:auto}
 .rxbox li{padding:9px 6px;border-bottom:1px solid #2a2218;display:flex;flex-direction:column;gap:3px}
 .rxbox li small{color:#9a9ca1;font-weight:500}
-.rxbox li.pin{color:#fff2dc;background:rgba(255,150,40,.12)}`;
+.rxbox li.pin{color:#fff2dc;background:rgba(255,150,40,.12)}
+.rxbox .find{width:100%;box-sizing:border-box;margin-bottom:8px;padding:10px 12px;border:1px solid #6b4a1c;border-radius:6px;
+  background:#120d06;color:#ffb347;font:700 17px/1.2 "Barlow Condensed";letter-spacing:.5px;outline:none}
+.rxbox .find::placeholder{color:#7a5a30}
+.rxbox .find:focus{border-color:#ff9a2a}
+.rxbox li.full{opacity:.55}`;
 
 let dial = null, needle = null, rows = [], lastDraw = '';
 function buildDial(){
@@ -289,13 +294,37 @@ function tuneTo(c){
 }
 
 /* ---------------- alegerea receptorului KiwiSDR ---------------- */
-let box = null;
+let box = null, query = '';
+// căutarea: fără diacritice și majuscule; numele românești ale țărilor → cum apar în lista publică (engleză)
+const norm = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const RO_EN = {
+  'brazilia':'brazil|brasil', 'brazil':'brasil', 'germania':'germany', 'statele unite':'usa', 'sua':'usa', 'america':'usa', 'japonia':'japan',
+  'africa de sud':'south africa', 'ungaria':'hungary', 'romania':'romania', 'franta':'france', 'italia':'italy',
+  'spania':'spain', 'anglia':'england', 'marea britanie':'united kingdom', 'regatul unit':'united kingdom', 'olanda':'netherlands',
+  'belgia':'belgium', 'elvetia':'switzerland', 'austria':'austria', 'polonia':'poland', 'cehia':'czech', 'slovacia':'slovakia',
+  'grecia':'greece', 'turcia':'turkey', 'bulgaria':'bulgaria', 'serbia':'serbia', 'croatia':'croatia', 'slovenia':'slovenia',
+  'suedia':'sweden', 'norvegia':'norway', 'finlanda':'finland', 'danemarca':'denmark', 'islanda':'iceland', 'irlanda':'ireland',
+  'scotia':'scotland', 'portugalia':'portugal', 'rusia':'russia', 'ucraina':'ukraine', 'moldova':'moldova', 'lituania':'lithuania',
+  'letonia':'latvia', 'estonia':'estonia', 'cipru':'cyprus', 'israel':'israel', 'egipt':'egypt', 'maroc':'morocco',
+  'tunisia':'tunisia', 'kenya':'kenya', 'nigeria':'nigeria', 'india':'india', 'china':'china', 'coreea':'korea',
+  'coreea de sud':'korea', 'taiwan':'taiwan', 'filipine':'philippines', 'indonezia':'indonesia', 'malaezia':'malaysia',
+  'thailanda':'thailand', 'vietnam':'vietnam', 'singapore':'singapore', 'australia':'australia', 'noua zeelanda':'new zealand',
+  'canada':'canada', 'mexic':'mexico', 'argentina':'argentina', 'chile':'chile', 'peru':'peru', 'columbia':'colombia',
+  'venezuela':'venezuela', 'uruguay':'uruguay', 'paraguay':'paraguay', 'ecuador':'ecuador', 'bolivia':'bolivia', 'cuba':'cuba',
+  'emiratele arabe':'uae', 'arabia saudita':'saudi', 'iordania':'jordan', 'kuweit':'kuwait', 'iran':'iran', 'pakistan':'pakistan',
+  'kazahstan':'kazakhstan', 'georgia':'georgia', 'armenia':'armenia', 'azerbaidjan':'azerbaijan', 'insulele canare':'canary',
+};
+const matches = (r, q) => { const t = norm(r.loc + ' ' + r.name); return t.includes(q) || (RO_EN[q] || '').split('|').some(en => en && t.includes(en)); };
 function openPicker(){
   if(!box){
     box = document.createElement('div'); box.className = 'rxbox';
     box.innerHTML = `<div class="bar"><span>RECEPTOR KIWISDR · SW și HF</span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
-      <div class="hint">BAND = AIR ⇄ SW. Pe SW: LANG = limba. Receptoare publice din Europa (lista kiwisdr.com). AUTOMAT = fiecare post pe un receptor de lângă țara lui (cel cu cei mai mulți ascultători); posturile spre Europa pe receptorul fixat al Europei. Atinge unul ca să-l fixezi tu.</div><ul></ul>`;
+      <div class="hint">AUTOMAT = fiecare post pe receptorul cel mai apropiat de emițătorul lui; posturile spre Europa pe receptorul Europei. Caută o țară sau atinge un receptor ca să-l fixezi.</div>
+      <input class="find" type="search" placeholder="Caută țara sau orașul…" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"><ul></ul>`;
     document.body.appendChild(box);
+    const find = box.querySelector('.find');
+    find.addEventListener('input', () => { query = find.value; renderPicker(false); });
+    find.addEventListener('keydown', e => { if(e.key === 'Enter') find.blur(); });
     box.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a, li = e.target.closest('li[data-id]');
       if(a === 'close'){ box.classList.remove('show'); return; }
@@ -303,6 +332,7 @@ function openPicker(){
       else if(li) pin(li.dataset.id);
     });
   }
+  box.querySelector('.find').value = query;
   box.classList.add('show');
   renderPicker(true);
   N.loadReceivers();
@@ -314,14 +344,17 @@ function pin(id){
   const S = R.S;
   if(S.power && S.feed && R.isSdr(S.feed)){ S.feed = null; R.update(); }     // reconectare pe noul receptor
 }
+const esc = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function renderPicker(loading){
   if(!box) return;
+  const q = norm(query);
   let l = [];
-  try{ l = JSON.parse(N.receivers()); }catch(e){}
+  try{ l = JSON.parse(q && N.receiversAll ? N.receiversAll() : N.receivers()); }catch(e){}
+  if(q) l = l.filter(r => matches(r, q));
   const ul = box.querySelector('ul');
-  if(!l.length){ ul.innerHTML = `<li>${loading ? 'Se încarcă lista…' : 'Lista nu se poate încărca acum.'}</li>`; return; }
-  ul.innerHTML = l.map(r => `<li data-id="${r.id.replace(/"/g, '')}" class="${r.pinned ? 'pin' : ''}">${r.pinned ? '● ' : ''}${r.name.replace(/</g, '&lt;')}${r.good ? ' ✓' : ''}
-    <small>${r.users}/${r.max} ascultători · ${r.km} km · SNR ${r.snr} dB</small></li>`).join('');
+  if(!l.length){ ul.innerHTML = `<li>${q ? (loading ? 'Se încarcă lista…' : 'Niciun receptor pentru „' + esc(query) + '”.') : (loading ? 'Se încarcă lista…' : 'Lista nu se poate încărca acum.')}</li>`; return; }
+  ul.innerHTML = l.slice(0, 200).map(r => `<li data-id="${String(r.id).replace(/"/g, '')}" class="${r.pinned ? 'pin' : ''}${r.full ? ' full' : ''}">${r.pinned ? '● ' : ''}${esc(r.name)}${r.good ? ' ✓' : ''}
+    <small>${r.loc && !norm(r.name).includes(norm(r.loc)) ? esc(r.loc) + ' · ' : ''}${r.full ? 'PLIN · ' : ''}${r.users}/${r.max} ascultători · ${r.km} km · SNR ${r.snr} dB</small></li>`).join('');
 }
 
 /* ---------------- măsurătoarea: ce se aude și de pe ce receptor ---------------- */

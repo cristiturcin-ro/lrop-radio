@@ -37,6 +37,8 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
   sub 25 km diferență cei cu mai mulți ascultători), la urmă receptorul fixat al continentului. Același loc =
   aceeași conexiune (doar un acord nou); alt emițător = reconectare de 1–2 s. Rândul RECEPTOR arată distanța
   până la emițător. Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
+- **BAND ținut apăsat** = lista receptoarelor KiwiSDR (Europa, după distanță), cu **căutare după țară sau oraș**
+  (și în română: „Brazilia”, „Ungaria”…) în toată lista publică; atingi unul ca să-l fixezi, AUTOMAT îl eliberează.
 - Ce se aude se măsoară pe receptorul Europei, doar pentru posturile ascultate acolo: pe Wi-Fi la 10 minute,
   pe date mobile doar la intrarea pe SW.
 - **Date mobile** (mașină): sunetul pornește de la ~2 s în buffer (pe Wi-Fi 0,5 s) și ține până la ~4 s,
