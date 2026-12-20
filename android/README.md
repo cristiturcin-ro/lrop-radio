@@ -15,43 +15,36 @@ Fiecare push pe `main` construiește un APK nou și îl pune în Releases (GitHu
 Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ## Ce e diferit față de site
-- **BAND** (în locul lui LIGHT): AIR ⇄ SW. Lumina = o atingere scurtă pe afișaj.
-- Apăsare lungă pe **BAND**: fixezi un receptor KiwiSDR din zona aleasă, sau AUTOMAT.
-- **Pe SW afișajul e altul** (`web/sw-dash.js`), în stilul bordurilor de mașină din anii '90: portocaliu
-  `#FF7E00` pe negru. Antena, SQL, VOL și scala dispar (volumul = butoanele telefonului). Afișajul arată:
-  frecvența pe 7 segmente și banda, CH, orașul și postul, LIMBĂ → zonă, PROGRAM (ora telefonului),
-  URMEAZĂ (ce vine după pe aceeași frecvență), REGIUNE, RECEPTOR (PRINCIPAL / REZERVA n / FIXAT / AUTOMAT),
-  REȚEA (Wi-Fi sau date mobile, bufferul), S-metrul real (S, dBm) și SNR-ul măsurat, benzile 49–16 m.
-- Butoane pe SW: PWR · **LIGHT − / +** (5 trepte, ținute minte) · BAND / ◀ · SCAN · ▶ /
-  **ZONE** · **LANG** · LOCK. ZONE = zona spre care emit posturile (EUROPA, WORLD, AFRICA, ASIA, AM.NORD,
-  AM.SUD, OCEANIA; zonele fără nicio emisiune acum se sar), LANG = limba (TOATE, ROMÂNĂ, ENGLEZĂ,
-  FRANCEZĂ, ITALIANĂ, GERMANĂ, SPANIOLĂ). Atingere pe rândul CH = lista posturilor; pe o bandă = postul
-  din bandă. Pe AIR totul e ca înainte.
-- **WORLD** = marii radiodifuzori internaționali (VOA, BBC, REE, Radio Martí, RRI, Voice of Turkey, Vatican,
+- **Afișajul e altul** (`web/dash.js`), același pe AIR și pe SW, în stilul bordurilor de mașină din anii '90:
+  portocaliu `#FF7E00` pe negru. Antena, SQL, VOL și scala dispar (volumul = butoanele telefonului; squelch-ul
+  rămâne la valoarea salvată, MON îl deschide).
+- **LIGHT − / +**: 5 trepte, ținute minte, pe tot radioul (afișaj, butoane, carcasă), pe ambele benzi.
+- **AIR**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / MON · CH/VFO · STEP; LOCK = PWR ținut apăsat. Rânduri: ORA LOC,
+  SURSA, INFO, SQUELCH, REȚEA; jos grupurile (o atingere = primul canal din grup).
+- **SW**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / LANG · LOCK. Rânduri: LIMBĂ → țintă, PROGRAM, URMEAZĂ, ȚARA,
+  RECEPTOR (locul și câți ascultă), REȚEA; S-metrul real; jos benzile 49–16 m. Atingere pe rândul CH = lista.
+- **O singură regiune, WORLD**: marii radiodifuzori (VOA, BBC, REE, Radio Martí, RRI, Voice of Turkey, Vatican,
   Radio Slovakia, Radio Prague, CRI – singurul chinezesc –, NHK, KBS, RTI, AIR India, Voice of Vietnam,
-  Radio Thailand, IRIB, Voice of Korea, Radio Habana Cuba, RNZ Pacific, TWR, AWR), câte unul: emisiunea
-  spre Europa pe receptorul Europei; dacă nu are nimic spre Europa acum, cea spre altă zonă, pe
-  receptorul acelei zone.
-- **AUTOMAT** (implicit): fiecare zonă are un receptor fixat dinainte și două rezerve (`kiwi/Fixed.kt`,
-  alese după SNR, fără limită de timp, 8 locuri, stabilitate). Pe EUROPA întâi cel mai apropiat de
-  București. Aplicația merge direct pe principal și trece pe rezervă doar dacă nu dă sunet în 5 s, e plin
-  sau cade de două ori la rând; abia apoi caută în lista publică. Rămâne pe receptorul care merge:
-  schimbarea postului e doar un acord nou pe aceeași conexiune (sub o secundă).
-- Ce se aude se măsoară pe receptorul zonei (o singură conexiune): pe Wi-Fi la 10 minute, pe date mobile
-  doar la intrarea pe SW / schimbarea zonei.
+  Radio Thailand, IRIB, Voice of Korea, Radio Habana Cuba, RNZ Pacific, TWR, AWR) + **câte un post local
+  pentru fiecare altă țară** care emite acum (cel cu cele mai multe frecvențe, ținta în propria țară întâi).
+  LANG filtrează după limbă (TOATE, RO, E, F, I, D, S).
+- **Receptorul se alege pentru fiecare post**: emisiunile spre Europa → receptoarele Europei (`&z=EU`,
+  `kiwi/Fixed.kt`, cel mai apropiat de București întâi); posturile locale → un receptor din țara lor; celelalte
+  → unul din zona spre care emit (`&at=lat,lon`). `KiwiDirectory.near` caută în 1000, apoi 2500, apoi 5000 km,
+  doar receptoare cu locuri libere, **cei mai mulți ascultători întâi**, apoi SNR; la nevoie receptorul fixat
+  al continentului. Același loc = aceeași conexiune (schimbarea postului e doar un acord nou); altă țară =
+  reconectare de 1–2 s. Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
+- Ce se aude se măsoară pe receptorul Europei, doar pentru posturile ascultate acolo: pe Wi-Fi la 10 minute,
+  pe date mobile doar la intrarea pe SW.
 - **Date mobile** (mașină): sunetul pornește de la ~2 s în buffer (pe Wi-Fi 0,5 s) și ține până la ~4 s,
   ca sughițurile rețelei să nu se audă.
-- Pe SW, scala arată doar benzile și posturile care se aud acum: din programul EiBi, doar emisiunile spre
-  zona aleasă (EUROPA = Europa, Orientul Mijlociu, Africa de Nord și Caucaz) și în limba aleasă, câte
-  **un post pe oraș** (frecvența care se aude cel mai bine), măsurate cu ≥ 15 dB peste zgomot.
-  Atingi un oraș → acul se mută acolo. ◀ ▶ și SCAN trec doar prin ele.
 - Dacă receptorul închide conexiunea, radioul rămâne pe același post și se reconectează (nu sare pe următorul).
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.
 
 ## Cum e făcută
 - `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, scala, zona/limba), `sw-dash.js` (afișajul SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
+  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
   Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
   `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`, iar în `kiwi/` clientul KiwiSDR,

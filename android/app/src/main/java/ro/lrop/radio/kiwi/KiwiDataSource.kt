@@ -28,7 +28,8 @@ class KiwiDataSource : BaseDataSource(/* isNetwork = */ true) {
         transferInitializing(dataSpec)
         val f = dataSpec.uri.getQueryParameter("f")?.toDoubleOrNull() ?: throw IOException("kiwi: fără frecvență")
         val mode = (dataSpec.uri.getQueryParameter("m") ?: "am").lowercase()
-        val zone = dataSpec.uri.getQueryParameter("z") ?: "EU"  // zona aleasă: receptorul fixat al zonei
+        // &at=lat,lon: postul se ascultă lângă locul lui (receptor din țara postului); &z=EU: receptorul fixat al Europei
+        val zone = dataSpec.uri.getQueryParameter("at")?.let { "@$it" } ?: dataSpec.uri.getQueryParameter("z") ?: "EU"
         val (s, g) = KiwiTuner.acquire(f, mode, zone)   // același receptor: doar acord nou, fără reconectare
         session = s; gen = g
         header = wav(Math.round(s.sampleRate).toInt())

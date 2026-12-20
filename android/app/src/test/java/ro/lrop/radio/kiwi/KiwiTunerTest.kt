@@ -197,4 +197,16 @@ class KiwiTunerTest {
         assertEquals("Africa de Sud", b.rx.name)
         assertEquals(2, conns.get())
     }
+
+    @Test fun same_country_retunes_other_country_reconnects() {
+        val other = twin("Brazilia")
+        KiwiTuner.candidatesFor = { _, z -> if (z == "@-15,-48") listOf(other) else listOf(near) }
+        val (a, _) = KiwiTuner.acquire(5940.0, "am", "@-15,-48")
+        val (b, _) = KiwiTuner.acquire(6150.0, "am", "@-15,-48")          // alt post din Brazilia: doar acord
+        assertEquals(a, b)
+        assertEquals("LOCAL", KiwiTuner.role)
+        val (c, _) = KiwiTuner.acquire(9610.0, "am", "EU")                // spre Europa: receptorul Europei
+        assertEquals("KN6KEZ București", c.rx.name)
+        assertTrue(a !== c)
+    }
 }

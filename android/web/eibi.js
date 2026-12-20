@@ -107,6 +107,50 @@ const ZONES = [
   { id:'SA', name:'AM.SUD',  test: t => /SAm|LAm|CAm|\bAm\b|\bB\b|\bARG|\bCLM|\bPRU|\bCUB/.test(t) },
   { id:'OC', name:'OCEANIA', test: t => /\bOc|\bAUS|\bNZL|\bPac|\bPNG/.test(t) },
 ];
+// unde se află o țară (codul ITU din EiBi = țara emițătorului): [lat, lon, nume]
+const COUNTRY = {
+  AFS:[-28,25,'AFRICA DE SUD'], ALG:[28,3,'ALGERIA'], ALS:[63,-150,'ALASKA'], ARG:[-34,-64,'ARGENTINA'], AUS:[-25,134,'AUSTRALIA'],
+  AZR:[38,-28,'AZORE'], B:[-15,-48,'BRAZILIA'], BEL:[50.8,4.4,'BELGIA'], BHR:[26,50.5,'BAHRAIN'], BOL:[-17,-65,'BOLIVIA'],
+  CAN:[50,-90,'CANADA'], CHL:[-33,-71,'CHILE'], CHN:[34,108,'CHINA'], CLA:[0,0,'CLANDESTIN'], CLM:[4.6,-74,'COLUMBIA'], CLN:[7,81,'SRI LANKA'],
+  CNR:[28,-15.5,'CANARE'], COG:[-1,15,'CONGO'], CTI:[7.5,-5.5,'COASTA DE FILDEȘ'], CUB:[22,-79.5,'CUBA'], CVA:[41.9,12.45,'VATICAN'],
+  CYM:[19.3,-81.3,'INSULELE CAYMAN'], CZE:[49.8,15.5,'CEHIA'], D:[51,10,'GERMANIA'], DNK:[56,10,'DANEMARCA'], E:[40,-4,'SPANIA'],
+  EGY:[27,30,'EGIPT'], EQA:[-1.5,-78,'ECUADOR'], ETH:[9,39.5,'ETIOPIA'], F:[46.5,2.5,'FRANȚA'], FIN:[63,26,'FINLANDA'], FJI:[-17.8,178,'FIJI'],
+  G:[52.5,-1.5,'MAREA BRITANIE'], GRC:[39,22,'GRECIA'], GUM:[13.4,144.8,'GUAM'], HKG:[22.3,114.2,'HONG KONG'], HOL:[52.2,5.3,'OLANDA'],
+  HWA:[21,-157,'HAWAII'], I:[42.5,12.5,'ITALIA'], IND:[22,79,'INDIA'], INS:[-2,113,'INDONEZIA'], IRL:[53.3,-8,'IRLANDA'], IRN:[32.5,53.5,'IRAN'],
+  ISL:[65,-18,'ISLANDA'], ISR:[31.5,35,'ISRAEL'], J:[36,138.5,'JAPONIA'], KEN:[0.5,37.9,'KENYA'], KOR:[36.5,127.8,'COREEA DE SUD'],
+  KRE:[40,127,'COREEA DE NORD'], KWT:[29.3,47.7,'KUWEIT'], LBR:[6.4,-9.4,'LIBERIA'], MDG:[-19,46.7,'MADAGASCAR'], MEX:[23,-102,'MEXIC'],
+  MLA:[3.5,108,'MALAEZIA'], MLI:[17,-4,'MALI'], MNG:[46.9,103.8,'MONGOLIA'], MYA:[21,96,'MYANMAR'], NCG:[12.8,-85,'NICARAGUA'], NOR:[61,9,'NORVEGIA'],
+  NZL:[-41,174,'NOUA ZEELANDĂ'], OCE:[-17.6,-149.5,'POLINEZIA'], PAK:[30,70,'PAKISTAN'], PHL:[12.5,122,'FILIPINE'], PNR:[8.5,-80,'PANAMA'],
+  POL:[52,19.5,'POLONIA'], PRU:[-10,-75,'PERU'], PTR:[18.2,-66.5,'PUERTO RICO'], ROU:[45.9,24.9,'ROMÂNIA'], RUS:[56,38,'RUSIA'], S:[60,15,'SUEDIA'],
+  SEN:[14.5,-14.5,'SENEGAL'], SEY:[-4.7,55.5,'SEYCHELLES'], SNG:[1.35,103.8,'SINGAPORE'], SOM:[5,46,'SOMALIA'], SUI:[46.8,8.2,'ELVEȚIA'],
+  SVK:[48.7,19.7,'SLOVACIA'], SWZ:[-26.5,31.5,'ESWATINI'], TCD:[15,19,'CIAD'], THA:[15,101,'THAILANDA'], TRD:[10.5,-61.3,'TRINIDAD'],
+  TUR:[39,35,'TURCIA'], TWN:[23.7,121,'TAIWAN'], USA:[38,-97,'SUA'], UZB:[41.4,64.6,'UZBEKISTAN'], VTN:[16,107,'VIETNAM'], VUT:[-16,167,'VANUATU'],
+  ASC:[-7.9,-14.4,'ASCENSION'], ATN:[12.2,-68.3,'BONAIRE'], STP:[0.3,6.7,'SAO TOME'], MDR:[32.7,-17,'MADEIRA'], NIG:[9,8,'NIGERIA'],
+  ARS:[24,45,'ARABIA SAUDITĂ'], UAE:[24,54,'EMIRATE'], OMA:[21,57,'OMAN'], AFG:[34,67,'AFGANISTAN'], NPL:[28,84,'NEPAL'], BGD:[24,90,'BANGLADESH'],
+  UKR:[49,32,'UCRAINA'], BUL:[42.7,25.5,'BULGARIA'], HNG:[47,19.5,'UNGARIA'], AUT:[47.5,14.5,'AUSTRIA'], POR:[39.5,-8,'PORTUGALIA'],
+  ALB:[41,20,'ALBANIA'], SRB:[44,21,'SERBIA'], MDA:[47,28.5,'MOLDOVA'], VEN:[7,-66,'VENEZUELA'], URG:[-33,-56,'URUGUAY'], PRG:[-23,-58,'PARAGUAY'],
+  SDN:[15,30,'SUDAN'], ZMB:[-14,28,'ZAMBIA'], ZWE:[-19,30,'ZIMBABWE'], MOZ:[-18,35,'MOZAMBIC'], AGL:[-12,18,'ANGOLA'], TZA:[-6,35,'TANZANIA'],
+  UGA:[1.3,32.3,'UGANDA'], GHA:[7.9,-1,'GHANA'], CME:[5.7,12.7,'CAMERUN'], ERI:[15,39,'ERITREEA'], PNG:[-6,145,'PAPUA N. GUINEE'], SLM:[-9.6,160,'INSULELE SOLOMON'],
+};
+// unde se ascultă emisiunile spre o zonă (ținta EiBi)
+const TARGET = {
+  FE:[35,125], SEA:[12,105], NAm:[40,-95], SAs:[22,79], Oc:[-25,140], EAf:[0,37], WAf:[10,-5], SAm:[-15,-55], CAs:[42,65], ENA:[38,-78],
+  WNA:[40,-115], WOc:[-5,150], CAf:[2,20], Sib:[60,100], SAf:[-28,25], LAm:[0,-70], Af:[5,20], Car:[18,-72], CAm:[14,-87], Am:[10,-75],
+  NIn:[28,77], SIn:[12,78], NOc:[10,150], CIS:[55,50], Tib:[31,88], NAs:[60,90], SOc:[-40,170], EOc:[-15,-150], Tas:[-42,147], As:[30,90],
+  NAO:[45,-30], CNA:[45,-90], SSD:[7,30],
+};
+// locul unde se ascultă o emisiune: 'EU' = receptoarele Europei (spre noi), altfel { lat, lon }
+function placeOf(e){
+  const t = (e.target || '').trim();
+  if(forUs(t)) return 'EU';
+  const c = COUNTRY[t] || TARGET[t] || TARGET[t.split(/[,\s]/)[0]] || (!t ? COUNTRY[e.itu] : null);
+  if(c && (c[0] || c[1])) return { lat:c[0], lon:c[1] };
+  const k = Object.keys(TARGET).find(k => new RegExp('\\b' + k).test(t));
+  return k ? { lat:TARGET[k][0], lon:TARGET[k][1] } : 'EU';
+}
+const countryName = itu => (COUNTRY[itu] || [0, 0, itu])[2];
+// nu sunt radiodifuzori: meteo, numere, balize, bruiaj, semnal orar, militari
+const UTILITY = /volmet|numbers|\bspy\b|marker|jammer|\bwx\b|meteo|\bfax\b|control|navy|coast ?guard|military|ejercito|air ?force|\bwwvh?\b|\bchu\b|time sig|\bVM[CW]\b|news service|beacon|\brttys?\b|digital|\bLOL\b|radio rural/i;
 // WORLD: marii radiodifuzori internaționali + cei mici dar importanți (un singur post chinezesc: CRI)
 const WORLD = [
   [/Voice of America|\bVOA\b/i, 'VOICE OF AMERICA'], [/\bBBC\b/i, 'BBC WORLD SERVICE'], [/R(adio)? Exterior/i, 'RADIO EXTERIOR ESPAÑA'],
@@ -133,23 +177,38 @@ const decorate = e => Object.assign({}, e, { city: cityOf(e.station, e.itu), ban
 // dacă nu are nimic spre Europa acum, cele spre altă zonă (receptorul acelei zone). Frecvența o alege
 // apoi radioul (onePerCity): cea care se aude cel mai bine / banda potrivită orei.
 function worldNow(list, now = new Date()){
-  const by = new Map();                                    // radiodifuzor → zonă → emisiuni
+  const big = new Map(), local = new Map(), bigItu = new Set();     // radiodifuzor → loc → emisiuni; țară → post → emisiuni
   const seen = new Set();
+  const at = (e, extra) => Object.assign(decorate(e), { place: placeOf(e) }, extra);
   for(const e of list){
-    if(!isNow(e, now) || seen.has(e.f)) continue;
-    const w = worldOf(e.station), z = w && zoneOfTarget(e.target);
-    if(!z) continue;
+    if(!isNow(e, now) || seen.has(e.f) || UTILITY.test(e.station)) continue;
+    const w = worldOf(e.station);
+    if(w){
+      seen.add(e.f); bigItu.add(e.itu);
+      const p = placeOf(e), k = p === 'EU' ? 'EU' : 'X';
+      if(!big.has(w)) big.set(w, { EU:[], X:[] });
+      big.get(w)[k].push(at(e, { world:w, group:w }));
+      continue;
+    }
+    if(!COUNTRY[e.itu] || e.itu === 'CLA') continue;
     seen.add(e.f);
-    if(!by.has(w)) by.set(w, new Map());
-    const zs = by.get(w);
-    if(!zs.has(z)) zs.set(z, []);
-    zs.get(z).push(Object.assign(decorate(e), { zone:z, world:w }));
+    if(!local.has(e.itu)) local.set(e.itu, new Map());
+    const st = local.get(e.itu), name = e.station.toUpperCase();
+    if(!st.has(name)) st.set(name, []);
+    st.get(name).push(e);
   }
   const out = [];
-  for(const zs of by.values()){
-    // spre Europa dacă are; altfel zona cu cele mai multe emisiuni acum (se aude mai sigur)
-    const pick = zs.get('EU') || [...zs.values()].sort((a, b) => b.length - a.length)[0];
-    out.push(...pick);
+  // marii radiodifuzori: spre Europa dacă au, altfel cealaltă emisiune (ascultată în zona ei)
+  for(const o of big.values()) out.push(...(o.EU.length ? o.EU : o.X));
+  // câte un post pentru fiecare altă țară: întâi cel local (ținta = țara lui), apoi cel cu cele mai multe frecvențe acum
+  for(const [itu, st] of local){
+    if(bigItu.has(itu) || (itu === 'CHN')) continue;                 // China: doar CRI
+    const home = e => e.target === itu || !e.target;
+    const best = [...st.entries()].sort((a, b) =>
+      (b[1].some(home) - a[1].some(home)) || (b[1].length - a[1].length) || a[0].localeCompare(b[0]))[0];
+    const [name, es] = best;
+    // orașul: capitala țării (numele postului poate semăna cu al altuia, ex. „RRI Cusco”, „RTM”)
+    out.push(...es.map(e => at(e, { world: name, group: 'C:' + itu, city: CAPITAL[itu] || countryName(itu) })));
   }
   return out.sort((a, b) => a.f - b.f);
 }
@@ -188,5 +247,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
+return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, countryName, COUNTRY, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
 })();

@@ -21,7 +21,15 @@ object KiwiTuner {
     /** o cădere după atât timp de mers bine nu se mai socotește „la rând” */
     var stableAfter = 120_000L
     /** în teste: lista de candidați fără rețea */
-    var candidatesFor: (Double, String) -> List<KiwiRx> = { f, z -> KiwiDirectory.forZone(z, f) }
+    var candidatesFor: (Double, String) -> List<KiwiRx> = { f, z ->
+        at(z)?.let { (lat, lon) -> KiwiDirectory.near(lat, lon, f) } ?: KiwiDirectory.forZone(z, f)
+    }
+    /** cheia „@lat,lon” = postul se ascultă lângă locul acesta (țara lui / zona spre care emite) */
+    fun at(z: String): Pair<Double, Double>? {
+        if (!z.startsWith("@")) return null
+        val p = z.drop(1).split(',').mapNotNull { it.trim().toDoubleOrNull() }
+        return if (p.size == 2) p[0] to p[1] else null
+    }
     var rxFor: (String?) -> KiwiRx? = { KiwiDirectory.byId(it) }
 
     /** zona aleasă în pagină (EU, AF, AS, NA, SA, OC) – pentru măsurătoare și lista de receptoare */
@@ -103,6 +111,7 @@ object KiwiTuner {
 
     private fun roleOf(rx: KiwiRx, z: String): String {
         if (KiwiDirectory.pinned == rx.id) return "FIXAT"
+        if (z.startsWith("@")) return "LOCAL"
         return when (val i = fixedFor(z).indexOf(rx.id)) { -1 -> "AUTOMAT"; 0 -> "PRINCIPAL"; else -> "REZERVA $i" }
     }
 
