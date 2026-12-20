@@ -31,6 +31,10 @@ class Bridge(private val act: MainActivity) {
     @JavascriptInterface fun status(): String = Radio.status()
     @JavascriptInterface fun dbm(): Double = Radio.dbm ?: -999.0
     @JavascriptInterface fun rxName(): String = Radio.rx ?: ""
+    /** pentru afișajul SW: receptorul care cântă și rolul lui (PRINCIPAL, REZERVA n, FIXAT, AUTOMAT) */
+    @JavascriptInterface fun rxInfo(): String = rxInfoJson()
+    /** rețeaua: date mobile (în mașină) sau Wi-Fi, și cât sunet ține playerul în rezervă la pornire */
+    @JavascriptInterface fun net(): String = netJson()
 
     /** receptoarele KiwiSDR din zona aleasă (JSON); citirea listei poate dura – o face pe alt fir */
     @JavascriptInterface fun receivers(): String = ro.lrop.radio.kiwi.KiwiDirectory.toJson(ro.lrop.radio.kiwi.KiwiTuner.zone)
