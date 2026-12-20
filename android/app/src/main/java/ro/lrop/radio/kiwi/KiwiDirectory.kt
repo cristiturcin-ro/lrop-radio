@@ -114,20 +114,6 @@ object KiwiDirectory {
         return (near + fixed + rest).distinctBy { it.id }.take(n)
     }
 
-    /** receptoarele pentru un loc (lângă emițătorul unui post local sau în zona-țintă): cele mai apropiate întâi;
-     *  SNR mic (< [MIN_SNR] dB) la coadă; la distanțe apropiate (aceeași treaptă de [TIE_KM] km) cei cu mai mulți
-     *  ascultători; la urmă receptoarele fixate ale continentului */
-    fun near(lat: Double, lon: Double, fKhz: Double, n: Int = 6): List<KiwiRx> {
-        val l = all().filter { it.covers(fKhz) && free(it) }
-        val best = l.sortedWith(compareBy<KiwiRx> { if (it.snr >= MIN_SNR) 0 else 1 }
-            .thenBy { (km(lat, lon, it.lat, it.lon) / TIE_KM).toInt() }
-            .thenByDescending { it.users }
-            .thenBy { km(lat, lon, it.lat, it.lon) })
-        val z = Fixed.zoneOf(lat, lon)
-        return (best.take(n) + forZone(if (z == "?") "EU" else z, fKhz)).distinctBy { it.id }.take(n + 3)
-    }
-    const val MIN_SNR = 12
-    const val TIE_KM = 25.0
 
     fun byId(id: String?): KiwiRx? = id?.let { i -> list.find { it.id == i } ?: Fixed.ZONES.values.flatten().find { it.id == i }?.rx() }
 

@@ -22,25 +22,20 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 - **AIR**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / MON · CH/VFO · STEP; LOCK = PWR ținut apăsat. Rânduri: ORA LOC,
   SURSA, INFO, SQUELCH, REȚEA; jos grupurile (o atingere = primul canal din grup).
 - **SW**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / LANG · LOCK. Rânduri: LIMBĂ → țintă, PROGRAM, URMEAZĂ, ȚARA,
-  RECEPTOR (locul și câți ascultă), REȚEA; S-metrul real; jos benzile 49–16 m. Atingere pe rândul CH = lista.
-- **O singură regiune, WORLD**: marii radiodifuzori (VOA, BBC, REE, Radio Martí, RRI, Voice of Turkey, Vatican,
-  Radio Slovakia, Radio Prague, CRI – singurul chinezesc –, NHK, KBS, RTI, AIR India, Voice of Vietnam,
-  Radio Thailand, IRIB, Voice of Korea, Radio Habana Cuba, RNZ Pacific, TWR, AWR) + **câte un post local
-  pentru fiecare altă țară** care emite acum: întâi postul de știri / radioul public național (după nume),
-  apoi ținta în propria țară, apoi cele mai multe frecvențe. Posturile religioase nu intră.
-  LANG filtrează după limbă (TOATE, RO, E, F, I, D, S).
-- **Receptorul se alege pentru fiecare post**: emisiunile spre Europa → receptoarele Europei (`&z=EU`,
-  `kiwi/Fixed.kt`, cel mai apropiat de București întâi). Posturile locale și emisiunile regionale (emițătorul la
-  < 1500 km de centrul țintei) → **lângă emițător**; emisiunile spre alt continent → în zona-țintă (`&at=lat,lon`).
-  Emițătorul vine din codul EiBi (coloana Remarks) și tabelul `web/eibi-sites.js`, generat din README-ul EiBi cu
-  `tools/eibi-sites.py`. `KiwiDirectory.near`: **cel mai apropiat receptor întâi** (cu locuri libere, SNR ≥ 12 dB;
-  sub 25 km diferență cei cu mai mulți ascultători), la urmă receptorul fixat al continentului. Același loc =
-  aceeași conexiune (doar un acord nou); alt emițător = reconectare de 1–2 s. Rândul RECEPTOR arată distanța
-  până la emițător. Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
+  RECEPTOR (hub-ul, dB-ii, locul), REȚEA; S-metrul real; jos benzile 49–16 m. Atingere pe rândul CH = lista.
+- **SW = ce se aude acum, măsurat.** Candidații sunt toate emisiunile EiBi în eter acum pe 49–16 m (fără
+  utilitare, DRM, posturi religioase; China doar CRI). Aplicația le măsoară din cascada (W/F) a **6 receptoare
+  fixe**, câte unul pe continent (EU, AF, AS, NA, SA, OC – `kiwi/Fixed.kt`, cu rezerve), în paralel
+  (`kiwi/SpectrumScanner.kt`). În listă rămân doar posturile cu ≥ 15 dB peste zgomot pe cel puțin un receptor,
+  câte o frecvență pe post (cea mai tare); fiecare se ascultă pe **receptorul pe care se aude cel mai bine**
+  (`&z=AF`…; la ±3 dB rămâne Europa / receptorul de acum). Receptorul care a măsurat e și cel care cântă.
+  Dacă postul de acum nu se aude, radioul trece pe cel mai tare. Pe Wi-Fi se măsoară la 15 minute; pe date
+  mobile doar la intrarea pe SW (~2 MB). Până la prima măsurătoare: posturile spre Europa, pe receptorul Europei.
+  Afișajul arată receptorul și dB-ii (RECEPTOR, SNR, lista de pe rândul CH). LANG filtrează după limbă.
+- Două posturi pe același receptor = aceeași conexiune (doar un acord nou); alt receptor = reconectare de 1–2 s.
+  Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
 - **BAND ținut apăsat** = lista receptoarelor KiwiSDR (Europa, după distanță), cu **căutare după țară sau oraș**
   (și în română: „Brazilia”, „Ungaria”…) în toată lista publică; atingi unul ca să-l fixezi, AUTOMAT îl eliberează.
-- Ce se aude se măsoară pe receptorul Europei, doar pentru posturile ascultate acolo: pe Wi-Fi la 10 minute,
-  pe date mobile doar la intrarea pe SW.
 - **Date mobile** (mașină): sunetul pornește de la ~2 s în buffer (pe Wi-Fi 0,5 s) și ține până la ~4 s,
   ca sughițurile rețelei să nu se audă.
 - Dacă receptorul închide conexiunea, radioul rămâne pe același post și se reconectează (nu sare pe următorul).
@@ -49,7 +44,7 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 
 ## Cum e făcută
 - `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `eibi-sites.js` (emițătoarele EiBi), `app-channels.js` (canalele HF).
+  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
   Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
   `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`, iar în `kiwi/` clientul KiwiSDR,

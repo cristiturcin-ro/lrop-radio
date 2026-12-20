@@ -254,7 +254,7 @@ const applyLight = () => { const r = document.querySelector('.radio'); if(r) r.s
 /* ---------------- lista (atingere pe CH) ---------------- */
 const itemName = c => band === 'SW' ? `${esc(c.city)} · ${esc(c.world || c.station)}` : esc(c.name);
 const itemSub = c => band === 'SW'
-  ? `${(c.f / 1000).toFixed(3)} MHz · ${c.band} m · ${esc(EIBI.countryName(c.itu))} · ${esc(langTxt(c.lang))} → ${esc(tgtTxt(c.target))}`
+  ? `${(c.f / 1000).toFixed(3)} MHz · ${c.band} m · ${c.db != null ? `${c.hub} ${Math.round(c.db)} dB · ` : ''}${esc(EIBI.countryName(c.itu))} · ${esc(langTxt(c.lang))} → ${esc(tgtTxt(c.target))}`
   : `${(c.f / 1000).toFixed(3)} MHz · ${esc(groupName(c.group))}`;
 function openList(){
   if(!list){
@@ -267,7 +267,7 @@ function openList(){
       if(li){ const c = R.CH[+li.dataset.i]; list.classList.remove('show'); if(c) B.tuneTo(c); }
     });
   }
-  list.querySelector('.bar span').textContent = band === 'SW' ? `POSTURI · WORLD · ${B.langName()}` : 'CANALE · AIR';
+  list.querySelector('.bar span').textContent = band === 'SW' ? `POSTURI CARE SE AUD · ${B.langName()}` : 'CANALE · AIR';
   const S = R.S, cur = S.feed || R.CH[S.ch];
   list.querySelector('ul').innerHTML = R.CH.map((c, i) => `<li data-i="${i}" class="${cur === c ? 'pin' : ''}">${cur === c ? '● ' : ''}${itemName(c)}${band === 'SW' && B.heard(c) ? ' ✓' : ''}
     <small>${itemSub(c)}</small></li>`).join('') || '<li>Nimic acum.</li>';
@@ -333,9 +333,10 @@ function update(){
     set('next', nx && !(nx.e.station === c.station && nx.e.lang === c.lang) ? `${hm(nx.at.replace(':', ''))} ${nx.e.station.toUpperCase()} · ${langTxt(nx.e.lang)}` : '—');
     set('country', `${c ? EIBI.countryName(c.itu) : '—'} · ${B.langName()} ${B.langEmpty ? 0 : B.stations.filter(B.isLit).length}`);
     const ri = json(() => N.rxInfo(), {});
-    const role = ri.role && ri.role !== 'LOCAL' && ri.role !== 'AUTOMAT' ? ri.role + ' · ' : '';
-    const far = ri.km >= 0 ? `${ri.km} KM · ` : '';                 // distanța până la emițător / zona-țintă
-    set('rx', ri.name ? `${role}${far}${ri.users >= 0 ? ri.users + ' ASC. · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
+    // receptorul fix pe care s-a măsurat postul (EU, AF…) și cât de tare se aude acolo
+    const role = ri.role === 'FIXAT' ? 'FIXAT · ' : '';
+    const hub = c && c.hub ? `${c.hub}${c.db != null ? ' · ' + Math.round(c.db) + ' DB' : ''} · ` : '';
+    set('rx', !B.measured && pw ? `SE MĂSOARĂ… · ${ri.loc || ri.name || 'EU'}` : ri.name ? `${role}${hub}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
     dbm = live ? LROP_APP.sdr.dbm : null;
   } else {
     $('.ch .tag').textContent = S.chMode ? 'CH' : 'VFO';
@@ -353,8 +354,8 @@ function update(){
   const lit = !pw ? 0 : dbm != null ? Math.round(SDR.meter(dbm, 8.5, 15.2, 16) * 16) : Math.round(Math.max(0, Math.min(1, S.level || 0)) * 16);
   root.querySelectorAll('.bars i').forEach((b, i) => b.classList.toggle('on', i < lit));
   $('.dbm').textContent = dbm != null ? `${sUnits(dbm)}  ${Math.round(dbm)} DBM` : (pw ? (live ? 'S' + Math.min(9, Math.round(lit / 16 * 10)) : (S.streamState || '').toUpperCase()) : '');
-  const snr = sw && c && B.measured ? B.measured.get(c.f) : null;
-  $('.snr').textContent = !sw ? (c && c.nominal ? 'FRECVENȚĂ ORIENTATIVĂ' : '') : snr != null ? `SNR ${Math.round(snr)} DB` : (c && c.place && c.place !== 'EU' ? 'RX LOCAL' : 'SNR —');
+  const snr = sw && c ? c.db : null;
+  $('.snr').textContent = !sw ? (c && c.nominal ? 'FRECVENȚĂ ORIENTATIVĂ' : '') : snr != null ? `SNR ${Math.round(snr)} DB · ${c.hub}` : (B.measured ? 'SNR —' : 'SE MĂSOARĂ…');
   // rândul de jos: benzile (SW) sau grupurile (AIR); puncte = câte posturi / canale
   if(sw){
     const dots = m => { const n = R.CH.filter(x => x.band === m).length; return n ? '·'.repeat(Math.min(3, n)) : ''; };

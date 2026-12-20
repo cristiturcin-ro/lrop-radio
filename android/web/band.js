@@ -1,17 +1,17 @@
 /* ================= BAND: AIR ⇄ SW (doar în aplicație) =================
    - BAND comută între AIR (canalele de acum) și SW (unde scurte prin KiwiSDR). Pe ambele, afișajul și
      butoanele sunt cele din dash.js (portocaliu pe negru, LIGHT − / +).
-   - SW = o singură regiune, WORLD: marii radiodifuzori (un singur post chinezesc, CRI) + câte un post pentru
-     fiecare altă țară care emite acum (întâi cel local), din programul EiBi. LANG filtrează după limbă.
-   - Receptorul: emisiunile spre Europa pe receptorul fixat al Europei (doar acord între ele); celelalte pe un
-     receptor de lângă țara postului / zona spre care emite (cel cu cei mai mulți ascultători) – &at=lat,lon.
+   - SW = ce SE AUDE acum: candidații sunt toate emisiunile din programul EiBi în eter acum (fără utilitare,
+     DRM, religioase; China doar CRI); aplicația le măsoară pe 6 receptoare fixe (EU, AF, AS, NA, SA, OC) și
+     în listă rămân doar cele cu ≥ 15 dB undeva, fiecare pe receptorul pe care se aude cel mai bine (&z=AF…).
+     Până la prima măsurătoare: posturile spre Europa, pe receptorul Europei. LANG filtrează după limbă.
    - ◀ ▶ și SCAN trec doar prin posturile aprinse (lista CH a radioului = posturile aprinse).
-   - Pe scală rămân doar benzile și posturile care se aud acum (măsurate pe receptorul Europei).
+   - Pe scală rămân doar benzile și posturile care se aud acum.
    - Fiecare bandă își ține minte ultimul post.
    - Apăsare lungă pe BAND = alegi receptorul KiwiSDR (sau AUTOMAT).
    Lucrează pe interiorul radioului (R, dat de mobile.html prin LROP_APP.init). */
 window.LROP_BAND = (() => {
-document.write('<script src="dash.js"><\/script><script src="eibi-sites.js"><\/script>');   // afișajul (AIR și SW) și emițătoarele EiBi
+document.write('<script src="dash.js"><\/script>');   // afișajul (AIR și SW; se încarcă imediat după band.js)
 const N = window.LropNative, CFG = window.RADIO_CONFIG;
 const SWBAND = { name:'SW', lo:5900, hi:17900, mode:'AM', step:5 };
 const store = {
@@ -21,17 +21,18 @@ const store = {
 let R = null, band = 'AIR';
 let AIR_CH = [], AIR_FEEDS = [], AIR_BANDS = [];
 let sched = [];                       // tot programul EiBi din benzile scalei
-let onAir = [];                       // tot ce e în eter acum spre zona noastră (se măsoară toate)
+let onAir = [];                       // tot ce e în eter acum (candidații: se măsoară toți, pe 6 receptoare)
 let stations = [];                    // ce arată radioul: câte UN post pe oraș (obiecte-canal, stabile între reîmprospătări)
 const objs = new Map();               // cheie → obiect-canal (S.feed rămâne același obiect)
-let measured = null;                  // etapa 5: Map f → dB peste zgomot (null = încă nemăsurat)
+let measured = null;                  // ultima măsurătoare: { EU:{ name, loc, lv: Map f → dB }, AF:{…}, … } (null = încă nemăsurat)
 const HEARD_DB = 15;                  // „se aude” = sună curat, nu doar se ghicește prin zgomot
 const mem = store.get('bandmem', { AIR:null, SW:null });
 const zone = 'WORLD'; let lang = store.get('lang', '');      // o singură regiune: WORLD
 let langEmpty = false;                 // limba aleasă nu are nimic în eter acum (lista arată toate limbile)
 const zoneName = () => 'WORLD';
 const langName = () => (EIBI.LANGS.find(l => l.id === lang) || EIBI.LANGS[0]).name;
-const nativeZone = () => 'EU';                                     // se măsoară pe receptorul Europei
+const nativeZone = () => 'EU';
+const TIE_DB = 3;                     // la egalitate (±3 dB) rămâne receptorul Europei (sau cel de acum): fără reconectări degeaba
 
 /* ---------------- lista de posturi SW ---------------- */
 const key = e => e.f + '|' + e.station;
@@ -45,9 +46,24 @@ function toChannel(e){
   }
   return c;
 }
-const heard = c => !!measured && (measured.get(c.f) ?? -99) >= HEARD_DB;   // măsurat și auzit acum
-// (posturile ascultate pe un receptor din altă parte a lumii nu se măsoară – rămân în listă)
-const isLit = c => !measured || heard(c) || (c.place && c.place !== 'EU');   // în lista radioului: tot programul până la prima măsurătoare, apoi doar ce se aude
+// receptorul pe care se aude cel mai bine o frecvență: { hub, db } (EU / cel preferat câștigă la ±3 dB)
+function bestHub(f, prefer){
+  if(!measured) return { hub:'EU', db:null };
+  let best = null;
+  for(const [hub, m] of Object.entries(measured)){
+    const db = m.lv.get(f); if(db == null) continue;
+    if(!best || db > best.db) best = { hub, db };
+  }
+  if(!best) return { hub:'EU', db:null };
+  for(const p of [prefer, 'EU']){
+    const d = p && measured[p] && measured[p].lv.get(f);
+    if(d != null && d >= best.db - TIE_DB) return { hub:p, db:d };
+  }
+  return best;
+}
+const heard = c => !!measured && c.db != null && c.db >= HEARD_DB;      // măsurat și auzit acum (pe receptorul lui)
+// în lista radioului: până la prima măsurătoare posturile spre Europa, apoi doar ce se aude
+const isLit = c => measured ? heard(c) : EIBI.forUs(c.target);
 // banda care se aude mai bine din București la ora asta (seara/noaptea benzile joase, ziua cele înalte)
 function bandRank(m){
   const h = (new Date().getUTCHours() + 2) % 24;                     // ora României (cu aproximație)
@@ -59,7 +75,7 @@ function bandRank(m){
 // iar până la măsurătoare pe cea de pe banda potrivită orei. Postul ascultat nu se mută în timpul emisiunii.
 function onePerCity(list){
   const cur = R && R.S.power ? R.S.feed : null;
-  const lvl = c => measured ? (measured.get(c.f) ?? -99) : 0;
+  const lvl = c => c.db ?? -99;
   const better = (a, b) => lvl(a) !== lvl(b) ? lvl(a) > lvl(b) : bandRank(a.band) !== bandRank(b.band) ? bandRank(a.band) < bandRank(b.band) : a.f < b.f;
   const best = new Map();
   for(const c of list){
@@ -71,8 +87,12 @@ function onePerCity(list){
   return [...best.values()].sort((a, b) => a.f - b.f);
 }
 function refreshStations(){
-  // c.place: 'EU' = receptoarele Europei (&z=EU); { lat, lon } = un receptor de lângă țara postului / zona spre care emite (&at=)
-  onAir = EIBI.worldNow(sched, new Date()).map(e => { const c = toChannel(e); Object.assign(c, { place:e.place, world:e.world, group:e.group, itu:e.itu, time:e.time, days:e.days }); return c; });
+  // c.hub: receptorul fix pe care se aude cel mai bine (&z=); postul ascultat acum își păstrează receptorul la egalitate
+  const cur = R && R.S.power ? R.S.feed : null;
+  onAir = EIBI.candidatesNow(sched, new Date()).map(e => {
+    const c = toChannel(e), b = bestHub(e.f, c === cur ? c.hub : null);
+    return Object.assign(c, { hub:b.hub, db:b.db, world:e.world, group:e.group, itu:e.itu, time:e.time, days:e.days, city:e.city });
+  });
   const spoken = onAir.filter(c => EIBI.speaks(c.lang, lang));
   langEmpty = !!lang && !spoken.length;
   stations = onePerCity(langEmpty ? onAir : spoken);
@@ -100,7 +120,7 @@ function applyList(){
 }
 
 // spune nativului ce posturi să măsoare din spectru (doar cât timp suntem pe SW)
-function report(){ try{ N.setSchedule(JSON.stringify(onAir.filter(c => c.place === 'EU').map(c => c.f)), band === 'SW'); }catch(e){} }
+function report(){ try{ N.setSchedule(JSON.stringify([...new Set(onAir.map(c => c.f))]), band === 'SW'); }catch(e){} }
 
 /* ---------------- comutarea benzii ---------------- */
 function remember(){
@@ -319,7 +339,7 @@ function openPicker(){
   if(!box){
     box = document.createElement('div'); box.className = 'rxbox';
     box.innerHTML = `<div class="bar"><span>RECEPTOR KIWISDR · SW și HF</span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
-      <div class="hint">AUTOMAT = fiecare post pe receptorul cel mai apropiat de emițătorul lui; posturile spre Europa pe receptorul Europei. Caută o țară sau atinge un receptor ca să-l fixezi.</div>
+      <div class="hint">AUTOMAT = fiecare post pe receptorul fix (EU, AF, AS, NA, SA, OC) pe care se aude cel mai bine, măsurat. Caută o țară sau atinge un receptor ca să-l fixezi tu.</div>
       <input class="find" type="search" placeholder="Caută țara sau orașul…" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"><ul></ul>`;
     document.body.appendChild(box);
     const find = box.querySelector('.find');
@@ -359,11 +379,24 @@ function renderPicker(loading){
 
 /* ---------------- măsurătoarea: ce se aude și de pe ce receptor ---------------- */
 function applyMeasure(ev){
-  if(ev.zone && ev.zone !== nativeZone()) return;                              // măsurătoare din zona de dinainte
-  measured = new Map(Object.entries(ev.levels || {}).map(([f, v]) => [+f, v]));
-  const n = [...measured.values()].filter(v => v >= HEARD_DB).length;
-  R.dlog(`SPECTRU: ${n} posturi se aud · ${ev.name || ''}`);
+  if(!ev.hubs) return;                                                           // format vechi (un singur receptor)
+  const m = {};
+  for(const [hub, h] of Object.entries(ev.hubs))
+    m[hub] = { name:h.name || '', loc:h.loc || '', lv:new Map(Object.entries(h.levels || {}).map(([f, v]) => [+f, v])) };
+  if(!Object.keys(m).length) return;
+  measured = m;
   refreshStations();
+  const n = stations.filter(heard).length;
+  // postul de acum nu se aude pe niciun receptor → trecem pe cel care se aude cel mai tare
+  const cur = R.S.feed;
+  if(band === 'SW' && n && (!cur || cur.group !== 'SW' || !heard(cur)) && !R.S.lock){
+    const top = stations.filter(heard).reduce((a, c) => c.db > a.db ? c : a);
+    R.stopScan(); R.S.feed = null; applyList();
+    R.S.ch = R.CH.indexOf(top); R.S.freq = top.f;
+    R.save(); R.update();
+    R.dlog(`SPECTRU: ${top.city} ${top.f} kHz se aude cel mai bine (${top.hub} ${Math.round(top.db)} dB)`);
+  }
+  R.dlog(`SPECTRU: ${n} posturi se aud · ` + Object.entries(m).map(([h, x]) => `${h} ${[...x.lv.values()].filter(v => v >= HEARD_DB).length}`).join(' '));
 }
 
 /* ---------------- zona și limba (butoanele ZONE / LANG de pe afișajul SW) ---------------- */

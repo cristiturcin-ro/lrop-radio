@@ -21,15 +21,7 @@ object KiwiTuner {
     /** o cădere după atât timp de mers bine nu se mai socotește „la rând” */
     var stableAfter = 120_000L
     /** în teste: lista de candidați fără rețea */
-    var candidatesFor: (Double, String) -> List<KiwiRx> = { f, z ->
-        at(z)?.let { (lat, lon) -> KiwiDirectory.near(lat, lon, f) } ?: KiwiDirectory.forZone(z, f)
-    }
-    /** cheia „@lat,lon” = postul se ascultă lângă locul acesta (țara lui / zona spre care emite) */
-    fun at(z: String): Pair<Double, Double>? {
-        if (!z.startsWith("@")) return null
-        val p = z.drop(1).split(',').mapNotNull { it.trim().toDoubleOrNull() }
-        return if (p.size == 2) p[0] to p[1] else null
-    }
+    var candidatesFor: (Double, String) -> List<KiwiRx> = { f, z -> KiwiDirectory.forZone(z, f) }
     var rxFor: (String?) -> KiwiRx? = { KiwiDirectory.byId(it) }
 
     /** zona aleasă în pagină (EU, AF, AS, NA, SA, OC) – pentru măsurătoare și lista de receptoare */
@@ -58,6 +50,22 @@ object KiwiTuner {
         val list = candidatesFor(f, z)
         val ok = works[z]?.let { id -> list.find { it.id == id } ?: rxFor(id) }
         return (listOfNotNull(pin, ok) + list).distinctBy { it.id }
+    }
+
+    /** receptoarele de măsurat pentru un hub: cel care merge / a măsurat ultima dată, apoi principalul și
+     *  rezervele (fără cel fixat de mână: măsurătoarea e pentru alegerea automată) */
+    @Synchronized fun hubOrder(z: String): List<KiwiRx> {
+        val list = candidatesFor(9000.0, z)
+        val ok = works[z]?.let { id -> list.find { it.id == id } ?: rxFor(id) }
+        return (listOfNotNull(ok) + list).distinctBy { it.id }
+    }
+
+    /** receptorul care a măsurat hub-ul [z] trece primul (sunetul vine de unde s-a măsurat);
+     *  nu schimbă o conexiune care merge acum pe alt receptor al zonei */
+    @Synchronized fun prefer(z: String, id: String) {
+        val cur = s
+        if (cur != null && cur.alive && sZone == z && cur.rx.id != id) return
+        works[z] = id
     }
 
     /** sesiunea + generația acordului (cititorul o dă la read) */
@@ -113,7 +121,6 @@ object KiwiTuner {
 
     private fun roleOf(rx: KiwiRx, z: String): String {
         if (KiwiDirectory.pinned == rx.id) return "FIXAT"
-        if (z.startsWith("@")) return "LOCAL"
         return when (val i = fixedFor(z).indexOf(rx.id)) { -1 -> "AUTOMAT"; 0 -> "PRINCIPAL"; else -> "REZERVA $i" }
     }
 
