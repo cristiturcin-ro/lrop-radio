@@ -30,11 +30,13 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
   apoi ținta în propria țară, apoi cele mai multe frecvențe. Posturile religioase nu intră.
   LANG filtrează după limbă (TOATE, RO, E, F, I, D, S).
 - **Receptorul se alege pentru fiecare post**: emisiunile spre Europa → receptoarele Europei (`&z=EU`,
-  `kiwi/Fixed.kt`, cel mai apropiat de București întâi); posturile locale → un receptor din țara lor; celelalte
-  → unul din zona spre care emit (`&at=lat,lon`). `KiwiDirectory.near` caută în 1000, apoi 2500, apoi 5000 km,
-  doar receptoare cu locuri libere, **cei mai mulți ascultători întâi**, apoi SNR; la nevoie receptorul fixat
-  al continentului. Același loc = aceeași conexiune (schimbarea postului e doar un acord nou); altă țară =
-  reconectare de 1–2 s. Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
+  `kiwi/Fixed.kt`, cel mai apropiat de București întâi). Posturile locale și emisiunile regionale (emițătorul la
+  < 1500 km de centrul țintei) → **lângă emițător**; emisiunile spre alt continent → în zona-țintă (`&at=lat,lon`).
+  Emițătorul vine din codul EiBi (coloana Remarks) și tabelul `web/eibi-sites.js`, generat din README-ul EiBi cu
+  `tools/eibi-sites.py`. `KiwiDirectory.near`: **cel mai apropiat receptor întâi** (cu locuri libere, SNR ≥ 12 dB;
+  sub 25 km diferență cei cu mai mulți ascultători), la urmă receptorul fixat al continentului. Același loc =
+  aceeași conexiune (doar un acord nou); alt emițător = reconectare de 1–2 s. Rândul RECEPTOR arată distanța
+  până la emițător. Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
 - Ce se aude se măsoară pe receptorul Europei, doar pentru posturile ascultate acolo: pe Wi-Fi la 10 minute,
   pe date mobile doar la intrarea pe SW.
 - **Date mobile** (mașină): sunetul pornește de la ~2 s în buffer (pe Wi-Fi 0,5 s) și ține până la ~4 s,
@@ -45,7 +47,7 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 
 ## Cum e făcută
 - `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
+  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `eibi-sites.js` (emițătoarele EiBi), `app-channels.js` (canalele HF).
   Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
   `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`, iar în `kiwi/` clientul KiwiSDR,

@@ -49,6 +49,8 @@ object KiwiTuner {
     private val ex = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kiwi-tuner").apply { isDaemon = true } }
 
     val current: KiwiSession? get() = s
+    /** locul conexiunii de acum („EU” sau „@lat,lon”) */
+    val currentPlace: String get() = sZone
 
     /** ordinea receptoarelor pentru o zonă: fixat de tine → cel care merge → principal → rezerve → lista publică */
     @Synchronized fun order(z: String, f: Double = 9000.0): List<KiwiRx> {

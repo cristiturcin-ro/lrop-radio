@@ -139,14 +139,33 @@ const TARGET = {
   NIn:[28,77], SIn:[12,78], NOc:[10,150], CIS:[55,50], Tib:[31,88], NAs:[60,90], SOc:[-40,170], EOc:[-15,-150], Tas:[-42,147], As:[30,90],
   NAO:[45,-30], CNA:[45,-90], SSD:[7,30],
 };
-// locul unde se ascultă o emisiune: 'EU' = receptoarele Europei (spre noi), altfel { lat, lon }
+// emițătorul unei emisiuni (EiBi Remarks: „c” = emițătorul c al țării, „/USA-o” = emițătorul o din SUA,
+// nimic = emițătorul principal al țării), din eibi-sites.js; null dacă nu se știe
+function siteOf(e){
+  const S = window.EIBI_SITES || {}, m = /^\/([A-Z]{1,3})(?:-([A-Za-z0-9]{1,3}))?$/.exec(e.site || '');
+  const [itu, code] = m ? [m[1], m[2] || ''] : [e.itu, /^[A-Za-z0-9]{1,3}$/.test(e.site || '') ? e.site : ''];
+  const c = S[itu] && S[itu][code];
+  return c ? { lat:c[0], lon:c[1] } : null;
+}
+const r1 = x => Math.round(x * 10) / 10;
+// locul unde se ascultă o emisiune: 'EU' = receptoarele Europei (spre noi), altfel { lat, lon }:
+// posturile locale (ținta = țara lor) lângă emițător, celelalte în zona spre care emit
 function placeOf(e){
   const t = (e.target || '').trim();
   if(forUs(t)) return 'EU';
+  const s = siteOf(e), here = s && { lat:r1(s.lat), lon:r1(s.lon), site:true };
+  if(here && (!t || t === e.itu)) return here;
   const c = COUNTRY[t] || TARGET[t] || TARGET[t.split(/[,\s]/)[0]] || (!t ? COUNTRY[e.itu] : null);
-  if(c && (c[0] || c[1])) return { lat:c[0], lon:c[1] };
-  const k = Object.keys(TARGET).find(k => new RegExp('\\b' + k).test(t));
-  return k ? { lat:TARGET[k][0], lon:TARGET[k][1] } : 'EU';
+  const k = !(c && (c[0] || c[1])) && Object.keys(TARGET).find(k => new RegExp('\\b' + k).test(t));
+  const tgt = c && (c[0] || c[1]) ? { lat:c[0], lon:c[1] } : k ? { lat:TARGET[k][0], lon:TARGET[k][1] } : null;
+  if(!tgt) return here || 'EU';
+  // emisiune regională (emițătorul la < 1500 km de centrul țintei): lângă emițător; altfel în zona-țintă
+  return here && kmBetween(s.lat, s.lon, tgt.lat, tgt.lon) < REGIONAL_KM ? here : tgt;
+}
+const REGIONAL_KM = 1500;
+function kmBetween(a, b, c, d){
+  const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
 }
 const countryName = itu => (COUNTRY[itu] || [0, 0, itu])[2];
 // nu sunt radiodifuzori: meteo, numere, balize, bruiaj, semnal orar, militari
@@ -254,5 +273,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, countryName, COUNTRY, RELIGIOUS, NEWS, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
+return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, siteOf, countryName, COUNTRY, RELIGIOUS, NEWS, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
 })();
