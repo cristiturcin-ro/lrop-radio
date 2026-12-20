@@ -38,6 +38,8 @@ class Bridge(private val act: MainActivity) {
 
     /** receptoarele KiwiSDR din zona aleasă (JSON); citirea listei poate dura – o face pe alt fir */
     @JavascriptInterface fun receivers(): String = ro.lrop.radio.kiwi.KiwiDirectory.toJson(ro.lrop.radio.kiwi.KiwiTuner.zone)
+    /** toate receptoarele publice din lume (căutarea după țară în listă) */
+    @JavascriptInterface fun receiversAll(): String = ro.lrop.radio.kiwi.KiwiDirectory.toJson(all = true)
     /** zona aleasă pe SW (EU, AF, AS, NA, SA, OC): receptorul fixat al zonei + măsurătoare nouă */
     @JavascriptInterface fun setZone(z: String) {
         if (ro.lrop.radio.kiwi.KiwiTuner.zone == z) return
