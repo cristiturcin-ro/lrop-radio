@@ -19,6 +19,8 @@ data class KiwiRx(
     val users: Int, val max: Int, val snr: Int, val loHz: Long = 0, val hiHz: Long = 30_000_000,
     /** limită de timp pe utilizator („⏳ Limits”): deconectează după un timp */
     val limits: Boolean = false, val uptimeDays: Double = 0.0,
+    /** locul, cum îl scrie proprietarul (ex. „Sao Bernardo do Campo, SP (Brazil)”) */
+    val loc: String = "",
 ) {
     val id get() = url.removePrefix("http://").removePrefix("https://").trimEnd('/')
     val distKm get() = KiwiDirectory.distKm(lat, lon)
@@ -112,6 +114,24 @@ object KiwiDirectory {
         return (near + fixed + rest).distinctBy { it.id }.take(n)
     }
 
+    /**
+     * Receptoarele pentru un post ascultat „la el acasă” (țara postului sau zona spre care emite):
+     * cele libere la mai puțin de 1000 km de [lat],[lon] (altfel 2500, apoi 5000 km), cei mai mulți
+     * ascultători întâi (sunt cele bune, pe care le aleg oamenii), apoi scorul. La urmă receptoarele fixate
+     * ale continentului, ca rezervă.
+     */
+    fun near(lat: Double, lon: Double, fKhz: Double, n: Int = 6): List<KiwiRx> {
+        val l = all().filter { it.covers(fKhz) && free(it) }
+        var pick = emptyList<KiwiRx>()
+        for (r in listOf(1000.0, 2500.0, 5000.0)) {
+            pick = l.filter { km(lat, lon, it.lat, it.lon) < r }
+            if (pick.isNotEmpty()) break
+        }
+        val best = pick.sortedWith(compareByDescending<KiwiRx> { it.users }.thenByDescending { score(it) })
+        val z = Fixed.zoneOf(lat, lon)
+        return (best + forZone(if (z == "?") "EU" else z, fKhz)).distinctBy { it.id }.take(n)
+    }
+
     fun byId(id: String?): KiwiRx? = id?.let { i -> list.find { it.id == i } ?: Fixed.ZONES.values.flatten().find { it.id == i }?.rx() }
 
     /** doar pentru teste */
@@ -133,9 +153,11 @@ object KiwiDirectory {
 
     fun europe(l: List<KiwiRx>) = l.filter { it.lat in 34.0..72.0 && it.lon in -25.0..45.0 }
 
-    fun distKm(lat: Double, lon: Double): Double {
+    fun distKm(lat: Double, lon: Double): Double = km(HOME_LAT, HOME_LON, lat, lon)
+
+    fun km(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = Math.PI / 180
-        val a = sin((lat - HOME_LAT) * r / 2).pow(2) + cos(HOME_LAT * r) * cos(lat * r) * sin((lon - HOME_LON) * r / 2).pow(2)
+        val a = sin((lat2 - lat1) * r / 2).pow(2) + cos(lat1 * r) * cos(lat2 * r) * sin((lon2 - lon1) * r / 2).pow(2)
         return 2 * 6371 * asin(sqrt(a))
     }
 
@@ -188,6 +210,7 @@ object KiwiDirectory {
             hiHz = bands?.groupValues?.get(2)?.toLongOrNull() ?: 30_000_000,
             limits = (kv["sdr_hw"] ?: "").contains("Limit", true),
             uptimeDays = (kv["uptime"]?.trim()?.toLongOrNull() ?: 0L) / 86400.0,
+            loc = (kv["loc"] ?: "").replace(Regex("<[^>]+>"), "").trim().take(60),
         )
     }
 }

@@ -1,14 +1,14 @@
-/* ================= AFIȘAJUL SW (doar în aplicație) =================
-   Pe SW, în locul antenei, al butoanelor SQL/VOL, al scalei și al afișajului vechi: un afișaj mare,
-   „negativ” – portocaliu (#FF7E00, ca iluminarea bordului BMW din anii '90) pe negru – cu frecvența pe
-   7 segmente, postul, limba, programul, ce urmează, regiunea, receptorul, rețeaua, S-metrul și benzile.
-   Butoane: PWR · LIGHT − / + · BAND / ◀ · SCAN · ▶ / ZONE · LANG · LOCK.
-   - PWR, ◀ ▶, SCAN, LOCK apasă butoanele radioului (același comportament).
-   - LIGHT: 5 trepte de luminozitate (ca reostatul de la bord), ținute minte.
-   - ZONE / LANG: următoarea zonă / limbă. BAND ținut = receptorul KiwiSDR.
-   - Atingere pe rândul CH = lista posturilor; pe benzile de jos = postul cel mai apropiat din bandă.
-   - Ține apăsat pe afișaj = jurnalul. Volumul: butoanele telefonului.
-   Pe AIR totul rămâne ca înainte. */
+/* ================= AFIȘAJUL RADIOULUI (doar în aplicație, pe AIR și pe SW) =================
+   În locul antenei, al butoanelor SQL/VOL, al scalei și al afișajului vechi: un afișaj mare, „negativ” –
+   portocaliu (#FF7E00, ca iluminarea bordului BMW din anii '90) pe negru.
+   - SW: frecvența, postul, limba, programul, ce urmează, țara, receptorul, rețeaua, S-metrul real, benzile.
+     Butoane: PWR · LIGHT − / + · BAND / ◀ · SCAN · ▶ / LANG · LOCK.
+   - AIR: frecvența, canalul, grupul, ora locului, sursa, informații, squelch, rețeaua, S-metrul, grupurile.
+     Butoane: PWR (ținut = LOCK) · LIGHT − / + · BAND / ◀ · SCAN · ▶ / MON · CH/VFO · STEP.
+   - Butoanele apasă butoanele radioului (același comportament).
+   - LIGHT: 5 trepte de luminozitate pe tot radioul (ca reostatul de la bord), ținute minte.
+   - BAND ținut = receptorul KiwiSDR. Atingere pe rândul CH = lista; pe rândul de jos = banda / grupul.
+   - Ține apăsat pe afișaj = jurnalul. Volumul: butoanele telefonului. */
 window.LROP_DASH = (() => {
 const N = window.LropNative;
 const store = {
@@ -23,17 +23,18 @@ const $ = s => root.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' })[c]);
 
 const css = `
-body.swmode .radio > .top, body.swmode .grille, body.swmode .dial, body.swmode .body > .bezel:not(.swb),
-body.swmode #pad, body.swmode .brand .model{display:none!important}
+body.dash .radio > .top, body.dash .grille, body.dash .dial, body.dash .body > .bezel:not(.swb),
+body.dash #pad, body.dash .brand .model{display:none!important}
+.radio{transition:filter .25s}
 .swd{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
-body.swmode .swd{display:flex}
+body.dash .swd{display:flex}
 .swled{width:9px;height:9px;border-radius:50%;background:#2a1a0a;box-shadow:0 0 0 1px #000;align-self:center;display:none}
-body.swmode .swled{display:block}
+body.dash .swled{display:block}
 .swled.on{background:#FF7E00;box-shadow:0 0 9px #FF7E00}
 .swb{flex:1;min-height:0;display:flex}
-.swl{--g:#FF7E00;--b:1;position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;
+.swl{--g:#FF7E00;position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;
   border-radius:7px;padding:9px 11px;background:#050302;overflow:hidden;color:var(--g);touch-action:pan-y;
-  box-shadow:inset 0 0 0 1px #160b03,inset 0 6px 14px rgba(0,0,0,.9);filter:brightness(var(--b));transition:filter .25s}
+  box-shadow:inset 0 0 0 1px #160b03,inset 0 6px 14px rgba(0,0,0,.9)}
 .swl .glass{position:absolute;inset:0;pointer-events:none;background:linear-gradient(165deg,rgba(255,255,255,.07),rgba(255,255,255,0) 35%)}
 .swl .t{text-shadow:0 0 1px #ffb060,0 0 7px rgba(255,126,0,.45)}
 .swl.off .t,.swl.off .seg.on{opacity:.12;text-shadow:none;filter:none}
@@ -42,9 +43,9 @@ body.swmode .swled{display:block}
 .swl .inds .box{background:var(--g);color:#050302;padding:1px 4px;border-radius:2px;text-shadow:none}
 .swl .inds .box.g{background:rgba(255,126,0,.13);color:#050302}
 .swl .inds .r{margin-left:auto}
-.swl .fq{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;height:62px;margin-top:4px}
-.swl .fq .dg{display:flex;height:62px}
-.swl .fq svg{height:62px;width:auto;transform:skewX(-7deg)}
+.swl .fq{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;height:56px;margin-top:4px}
+.swl .fq .dg{display:flex;height:56px}
+.swl .fq svg{height:56px;width:auto;transform:skewX(-7deg)}
 .swl .fq .u{font:700 15px/1 "Barlow Condensed";letter-spacing:1px;padding-bottom:5px;width:38px}
 .swl .fq .u b{display:block;font-size:22px;margin-top:2px}
 .swl .seg{fill:rgba(255,126,0,.09)} .swl .seg.on{fill:var(--g);filter:drop-shadow(0 0 3px rgba(255,126,0,.7))}
@@ -57,6 +58,7 @@ body.swmode .swled{display:block}
 .swl .kv{display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:3px;align-items:baseline}
 .swl .kv .k{font:700 11px/1 "Barlow Condensed";letter-spacing:1.2px;opacity:.75}
 .swl .kv .v{font:21px/1 "VT323",monospace;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+.swl .kv .v.wrap{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.05}
 .swl .scale{position:relative;height:12px;font:700 11px/1 "Barlow Condensed"}
 .swl .scale span{position:absolute;transform:translateX(-50%)}
 .swl .bars{display:flex;gap:2px;height:12px;margin-top:2px}
@@ -73,7 +75,9 @@ body.swmode .swled{display:block}
 .swl .msg{font:22px/1 "VT323",monospace;text-align:center;padding:3px 0;border:1px solid rgba(255,126,0,.35);border-radius:3px;
   white-space:nowrap;overflow:hidden;text-transform:uppercase}
 .swl .msg:empty{visibility:hidden}
-.swp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex:none}
+.swp{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;flex:none}
+.swp .btn{grid-column:span 2}
+.swp .btn.wide{grid-column:span 3}
 .swp .btn{height:48px}
 .swp .btn small b{color:#fff2dc;font-weight:700}
 .swp .light{flex-direction:row;gap:0;padding:0}
@@ -83,7 +87,7 @@ body.swmode .swled{display:block}
 .swp .light em{position:absolute;bottom:6px;left:0;right:0;display:flex;justify-content:center;gap:2px;pointer-events:none}
 .swp .light em i{width:7px;height:3px;background:#55575c}
 .swp .light em i.on{background:var(--amber)}
-@media (max-height:640px){ .swp .btn{height:42px} .swl .fq,.swl .fq .dg,.swl .fq svg{height:48px} .swl .kv .v{font-size:19px} .swl .dm{font-size:23px} }`;
+@media (max-height:640px){ .swp .btn{height:42px} .swl .fq,.swl .fq .dg,.swl .fq svg{height:46px} .swl .kv .v{font-size:19px} .swl .dm{font-size:23px} }`;
 
 /* ---------------- 7 segmente (aceleași forme ca afișajul radioului) ---------------- */
 const Hs = (x1, x2, y) => `${x1},${y} ${x1+5},${y-5} ${x2-5},${y-5} ${x2},${y} ${x2-5},${y+5} ${x1+5},${y+5}`;
@@ -96,9 +100,9 @@ function digit(ch, dp){
   for(const k in SEGS) s += `<polygon class="seg${lit.includes(k) ? ' on' : ''}" points="${SEGS[k]}"/>`;
   return s + `<circle class="seg${dp ? ' on' : ''}" cx="66" cy="94" r="5"/></svg>`;
 }
-// 15.580 / 9.610 MHz: 2 cifre de MHz + 3 de kHz, punctul după MHz
-const freqDigits = f => { const m = String(Math.floor(f / 1000)).padStart(2, ' '), k = String(f % 1000).padStart(3, '0');
-  return [...m].map((c, i) => digit(c, i === 1)).join('') + [...k].map(c => digit(c, false)).join(''); };
+// 119.415 / 9.610 MHz: 3 cifre de MHz + 3 de kHz, punctul după MHz
+const freqDigits = f => { const m = String(Math.floor(f / 1000)).padStart(3, ' '), k = String(f % 1000).padStart(3, '0');
+  return [...m].map((c, i) => digit(c, i === 2)).join('') + [...k].map(c => digit(c, false)).join(''); };
 
 /* ---------------- texte ---------------- */
 const BANDS = () => EIBI.BANDS;
@@ -111,7 +115,8 @@ const langTxt = l => (l || '').split(/[,\/ ;+]+/).filter(Boolean).map(x => LANG[
 const TGT = [ [/\bEu\b|CEu|EEu|SEu|WEu|NEu|MEu|\bROU|\bBal/, 'EUROPA'], [/\bME\b|IRN|IRQ|\bTUR/, 'ORIENTUL MIJLOCIU'], [/NAf/, 'AFRICA N.'],
   [/Af\b/, 'AFRICA'], [/\bFE\b|EAs|\bCHN|\bJ\b|\bKOR/, 'EXTREMUL ORIENT'], [/SEA/, 'ASIA SE'], [/SAs|\bIND|\bAFG|\bPAK/, 'ASIA S.'],
   [/CAs|\bAs\b/, 'ASIA'], [/NAm|\bUSA|\bCAN/, 'AM.NORD'], [/SAm|LAm|CAm|\bCUB/, 'AM.LATINĂ'], [/\bOc|\bAUS|\bNZL|\bPac/, 'OCEANIA'], [/Cau/, 'CAUCAZ'] ];
-const tgtTxt = t => { const m = TGT.find(([re]) => re.test(t || '')); return m ? m[1] : (t || '?').toUpperCase(); };
+const tgtTxt = t => { if(EIBI.COUNTRY[t]) return EIBI.countryName(t);                // ținta e o țară (posturile locale)
+  const m = TGT.find(([re]) => re.test(t || '')); return m ? m[1] : (t || '?').toUpperCase(); };
 // EiBi e în UTC; pe afișaj ora telefonului (ca ceasul de sus)
 const hm = s => { const d = new Date(); d.setUTCHours(+s.slice(0, 2), +s.slice(2, 4), 0, 0);
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -119,12 +124,18 @@ const DAYS = { mo:'LU', tu:'MA', we:'MI', th:'JO', fr:'VI', sa:'SÂ', su:'DU' };
 const daysTxt = d => { d = (d || '').trim(); if(!d || /^daily$/i.test(d)) return 'ZILNIC';
   if(/^[1-7]+$/.test(d)) return [...d].map(n => Object.values(DAYS)[n - 1]).join(',');
   return d.toLowerCase().replace(/mo|tu|we|th|fr|sa|su/g, x => DAYS[x]).toUpperCase(); };
-const progTxt = c => { const m = /^(\d{4})-(\d{4})$/.exec(c.time || ''); return (m ? hm(m[1]) + '–' + hm(m[2]) : '?') + ' · ' + daysTxt(c.days); };
+const progTxt = c => { const m = /^(\d{4})-(\d{4})$/.exec(c.time || ''); const all = m && (m[1] === m[2] || (m[1] === '0000' && m[2] === '2400'));
+  return (all ? 'NON-STOP' : m ? hm(m[1]) + '–' + hm(m[2]) : '?') + ' · ' + daysTxt(c.days); };
 const sUnits = d => d == null ? '—' : d <= -73 ? 'S' + Math.max(0, Math.min(9, Math.round((d + 127) / 6))) : 'S9+' + Math.round((d + 73) / 10) * 10;
 const json = (fn, d) => { try{ return JSON.parse(fn()); }catch(e){ return d; } };
 const SC = [['S1',0],['3',2],['5',4],['7',6],['9',8.5],['+20',11],['+40',13],['+60',15.2]];
 
 /* ---------------- construcția ---------------- */
+// rândurile de informații, pe bandă
+const ROWS = {
+  SW:  [['lang', 'LIMBĂ'], ['prog', 'PROGRAM'], ['next', 'URMEAZĂ'], ['country', 'ȚARA'], ['rx', 'RECEPTOR'], ['net', 'REȚEA']],
+  AIR: [['tz', 'ORA LOC'], ['src', 'SURSA'], ['info', 'INFO'], ['sql', 'SQUELCH'], ['net', 'REȚEA']],
+};
 function build(){
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const body = document.querySelector('.radio .body'), brand = body.querySelector('.brand');
@@ -136,14 +147,7 @@ function build(){
       <div><div class="ch t" data-a="list"><span class="tag">CH</span><span class="n"></span><span class="dm city"></span></div>
       <div class="dm s st t"></div></div>
       <div class="hr"></div>
-      <div class="kv t">
-        <span class="k">LIMBĂ</span><span class="v" data-k="lang"></span>
-        <span class="k">PROGRAM</span><span class="v" data-k="prog"></span>
-        <span class="k">URMEAZĂ</span><span class="v" data-k="next"></span>
-        <span class="k">REGIUNE</span><span class="v" data-k="reg"></span>
-        <span class="k">RECEPTOR</span><span class="v" data-k="rx"></span>
-        <span class="k">REȚEA</span><span class="v" data-k="net"></span>
-      </div>
+      <div class="kv t"></div>
       <div class="hr"></div>
       <div><div class="scale t">${SC.map(([l, p]) => `<span style="left:${(p + .5) / 16 * 100}%">${l}</span>`).join('')}</div>
       <div class="bars">${[...Array(16)].map((_, i) => `<i class="${i >= 9 ? 'hot' : ''}"></i>`).join('')}</div>
@@ -155,7 +159,6 @@ function build(){
     <div class="swp"></div>`;
   brand.after(root);
   lcd = $('.swl');
-  buildPad();
   lcd.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if(a === 'list') openList();
@@ -175,26 +178,53 @@ function showLog(){
   txt.textContent = (store.get('log', []) || []).slice().reverse().join('\n') || '(gol)';
   box.classList.add('show');
 }
+let band = 'AIR';
+function setBand(b){
+  band = b;
+  if(!root) return;
+  root.querySelector('.kv').innerHTML = ROWS[b].map(([k, l]) => `<span class="k">${l}</span><span class="v${k === 'info' ? ' wrap' : ''}" data-k="${k}"></span>`).join('');
+  buildPad();
+  if(list) list.classList.remove('show');
+  update();
+}
 
 /* ---------------- butoanele ---------------- */
 const orig = label => [...document.querySelectorAll('#pad .btn')].find(b => b.getAttribute('aria-label') === label);
 const H = {
-  LIGHT:{ t:'LUMINĂ', d:'− / + : luminozitatea afișajului, în 5 trepte (ca reostatul de la bord). Se ține minte.' },
-  ZONE:{ t:'ZONA', d:'Spre ce zonă emit posturile: EUROPA → WORLD (marii radiodifuzori) → AFRICA → ASIA → AM.NORD → AM.SUD → OCEANIA. Fiecare zonă are receptorul ei.' },
+  LIGHT:{ t:'LUMINĂ', d:'− / + : luminozitatea întregului radio, în 5 trepte (ca reostatul de la bord). Se ține minte.' },
   LANG:{ t:'LIMBA', d:'Doar posturile care vorbesc acum: TOATE → ROMÂNĂ → ENGLEZĂ → FRANCEZĂ → ITALIANĂ → GERMANĂ → SPANIOLĂ.' },
   BAND:{ t:'BANDA', d:'AIR ⇄ SW. Ține apăsat = alegi receptorul KiwiSDR (sau AUTOMAT).' },
+  PWR:{ t:'PORNIRE / OPRIRE', d:'Pornește / oprește radioul (pe pauză: pornește din nou sunetul). Ținut apăsat = LOCK, blochează tastele.' },
 };
+const btns = {};
 function buildPad(){
-  const pad = $('.swp');
+  const pad = $('.swp'); pad.innerHTML = '';
   const mk = (html, cls, label) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.innerHTML = html; b.setAttribute('aria-label', label); pad.appendChild(b); return b; };
-  const pwr = mk('PWR', 'pwr', 'PWR');
-  const lt = mk('<b>LIGHT</b><span data-d="-1">−</span><span data-d="1">+</span><em></em>', 'light', 'LIGHT');
-  const band = mk('BAND<small><b>SW</b> · AIR</small>', 'on', 'BAND');
-  const prev = mk('◀', 'arrow', 'Înapoi'), scan = mk('SCAN', '', 'SCAN'), next = mk('▶', 'arrow', 'Înainte');
-  const zone = mk('ZONE<small></small>', '', 'ZONE'), lang = mk('LANG<small></small>', '', 'LANG'), lock = mk('LOCK', '', 'LOCK');
   // același comportament ca butoanele radioului: le apăsăm pe ele
   const relay = (b, label) => { b.addEventListener('click', () => orig(label)?.click()); HELP.attach(b, orig(label)?._help); };
-  relay(pwr, 'PWR'); relay(scan, 'SCAN'); relay(lock, 'LOCK');
+  const pwr = mk('PWR', 'pwr', 'PWR');
+  const lt = mk('<b>LIGHT</b><span data-d="-1">−</span><span data-d="1">+</span><em></em>', 'light', 'LIGHT');
+  const bnd = mk('BAND<small></small>', '', 'BAND');
+  const prev = mk('◀', 'arrow', 'Înapoi'), scan = mk('SCAN', '', 'SCAN'), next = mk('▶', 'arrow', 'Înainte');
+  relay(scan, 'SCAN');
+  if(band === 'SW'){
+    const lang = mk('LANG<small></small>', 'wide', 'LANG'), lock = mk('LOCK', 'wide', 'LOCK');
+    lang.addEventListener('click', () => B.nextLang()); HELP.attach(lang, H.LANG);
+    relay(lock, 'LOCK');
+    relay(pwr, 'PWR');
+    Object.assign(btns, { lang, lock, mon:null, mode:null, step:null });
+  } else {
+    const mon = mk('MON<small>SQL OPEN</small>', '', 'MON'), mode = mk('CH/VFO<small>MODE</small>', '', 'CH/VFO'), step = mk('STEP<small></small>', '', 'STEP');
+    relay(mon, 'MON'); relay(mode, 'CH/VFO'); relay(step, 'STEP');
+    // PWR: atingere = pornire / oprire, ținut = LOCK
+    let t = null, long = false;
+    pwr.addEventListener('pointerdown', () => { long = false; clearTimeout(t); t = setTimeout(() => { long = true; orig('LOCK')?.click(); if(navigator.vibrate) try{ navigator.vibrate(15); }catch(_){} }, 650); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => pwr.addEventListener(e, () => clearTimeout(t)));
+    pwr.addEventListener('contextmenu', e => e.preventDefault());
+    pwr.addEventListener('click', () => { if(!long) orig('PWR')?.click(); });
+    HELP.attach(pwr, H.PWR, { touch:false });
+    Object.assign(btns, { lang:null, lock:null, mon, mode, step });
+  }
   for(const [b, label] of [[prev, 'Înapoi'], [next, 'Înainte']]){           // ținut apăsat = derulare
     let rep = null, delay = null;
     const stop = () => { clearTimeout(delay); clearInterval(rep); };
@@ -204,28 +234,32 @@ function buildPad(){
   }
   lt.addEventListener('click', e => { const d = +(e.target.closest('[data-d]')?.dataset.d || 0); if(d) setLight(light + d); });
   HELP.attach(lt, H.LIGHT);
-  zone.addEventListener('click', () => B.nextZone()); HELP.attach(zone, H.ZONE);
-  lang.addEventListener('click', () => B.nextLang()); HELP.attach(lang, H.LANG);
   // BAND: atingere = AIR ⇄ SW, ținut = receptorul
   let lp = null, long = false;
-  band.addEventListener('pointerdown', () => { long = false; clearTimeout(lp); lp = setTimeout(() => { long = true; B.openPicker(); }, 650); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => band.addEventListener(e, () => clearTimeout(lp)));
-  band.addEventListener('contextmenu', e => e.preventDefault());
-  band.addEventListener('click', () => { if(!long) B.toggleBand(); });
-  HELP.attach(band, H.BAND, { touch:false });
-  Object.assign(btns, { pwr, lt, scan, zone, lang, lock });
+  bnd.addEventListener('pointerdown', () => { long = false; clearTimeout(lp); lp = setTimeout(() => { long = true; B.openPicker(); }, 650); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => bnd.addEventListener(e, () => clearTimeout(lp)));
+  bnd.addEventListener('contextmenu', e => e.preventDefault());
+  bnd.addEventListener('click', () => { if(!long) B.toggleBand(); });
+  HELP.attach(bnd, H.BAND, { touch:false });
+  Object.assign(btns, { pwr, lt, scan, bnd });
 }
-const btns = {};
 function setLight(v){
   light = Math.max(1, Math.min(5, v)); store.set('swLight', light);
+  applyLight();
   R.flash('LIGHT ' + light + '/5');
 }
+// tot radioul (carcasă, butoane, afișaj, LED-uri), ca reostatul de la bord
+const applyLight = () => { const r = document.querySelector('.radio'); if(r) r.style.filter = light < 5 ? `brightness(${LIGHT[light - 1]})` : ''; };
 
-/* ---------------- lista posturilor (atingere pe CH) ---------------- */
+/* ---------------- lista (atingere pe CH) ---------------- */
+const itemName = c => band === 'SW' ? `${esc(c.city)} · ${esc(c.world || c.station)}` : esc(c.name);
+const itemSub = c => band === 'SW'
+  ? `${(c.f / 1000).toFixed(3)} MHz · ${c.band} m · ${esc(EIBI.countryName(c.itu))} · ${esc(langTxt(c.lang))} → ${esc(tgtTxt(c.target))}`
+  : `${(c.f / 1000).toFixed(3)} MHz · ${esc(groupName(c.group))}`;
 function openList(){
   if(!list){
     list = document.createElement('div'); list.className = 'rxbox';
-    list.innerHTML = `<div class="bar"><span>POSTURI · <i></i></span><button data-a="close">ÎNCHIDE</button></div><ul></ul>`;
+    list.innerHTML = `<div class="bar"><span></span><button data-a="close">ÎNCHIDE</button></div><ul></ul>`;
     document.body.appendChild(list);
     list.addEventListener('click', e => {
       if(e.target.closest('[data-a="close"]')){ list.classList.remove('show'); return; }
@@ -233,77 +267,126 @@ function openList(){
       if(li){ const c = R.CH[+li.dataset.i]; list.classList.remove('show'); if(c) B.tuneTo(c); }
     });
   }
-  list.querySelector('.bar i').textContent = `${B.zoneName()} · ${B.langName()}`;
-  const S = R.S;
-  list.querySelector('ul').innerHTML = R.CH.map((c, i) => `<li data-i="${i}" class="${S.feed === c ? 'pin' : ''}">${S.feed === c ? '● ' : ''}${esc(c.city)} · ${esc(c.world || c.station)}${B.heard(c) ? ' ✓' : ''}
-    <small>${(c.f / 1000).toFixed(3)} MHz · ${c.band} m · ${esc(langTxt(c.lang))} → ${esc(tgtTxt(c.target))}</small></li>`).join('') || '<li>Nimic acum.</li>';
+  list.querySelector('.bar span').textContent = band === 'SW' ? `POSTURI · WORLD · ${B.langName()}` : 'CANALE · AIR';
+  const S = R.S, cur = S.feed || R.CH[S.ch];
+  list.querySelector('ul').innerHTML = R.CH.map((c, i) => `<li data-i="${i}" class="${cur === c ? 'pin' : ''}">${cur === c ? '● ' : ''}${itemName(c)}${band === 'SW' && B.heard(c) ? ' ✓' : ''}
+    <small>${itemSub(c)}</small></li>`).join('') || '<li>Nimic acum.</li>';
   list.classList.add('show');
+  list.querySelector('li.pin')?.scrollIntoView({ block:'center' });
 }
+// rândul de jos: benzile (SW) / grupurile de canale (AIR)
+const GROUPS = () => (window.RADIO_CONFIG.groups || []).filter(g => R.CH.some(c => c.group === g.id));
+const groupName = id => (GROUPS().find(g => g.id === id) || { name:id || '' }).name;
 function bandTap(e){
   const el = e.target.closest('.mini > div'); if(!el) return;
-  const m = el.dataset.m, cur = R.S.feed;
-  const here = R.CH.filter(c => c.band === m);
-  if(!here.length){ R.flash('NIMIC PE ' + m + ' M'); return; }
+  const m = el.dataset.m, cur = R.S.feed || R.CH[R.S.ch];
+  const here = R.CH.filter(c => (band === 'SW' ? c.band : c.group) === m);
+  if(!here.length){ R.flash('NIMIC PE ' + m + (band === 'SW' ? ' M' : '')); return; }
   const i = here.indexOf(cur);
-  B.tuneTo(i >= 0 ? here[(i + 1) % here.length] : here[0]);        // a doua atingere pe aceeași bandă = următorul post
+  B.tuneTo(i >= 0 ? here[(i + 1) % here.length] : here[0]);        // a doua atingere pe același loc = următorul
 }
 
 /* ---------------- desenarea ---------------- */
+const two = n => String(n).padStart(2, '0');
+// ora locului (fusul canalului) și diferența față de București
+function tzTxt(tz){
+  if(!tz) return '—';
+  try{
+    const now = new Date();
+    const mins = z => { const p = new Intl.DateTimeFormat('en-GB', { timeZone:z, hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(now);
+      return +p.find(x => x.type === 'hour').value * 60 + +p.find(x => x.type === 'minute').value; };
+    const here = mins(tz), home = mins('Europe/Bucharest');
+    let d = here - home; if(d > 720) d -= 1440; if(d < -720) d += 1440;
+    const dh = d === 0 ? 'CA BUC' : `BUC ${d > 0 ? '+' : '−'}${Math.abs(d) % 60 ? (Math.abs(d) / 60).toFixed(1).replace('.', ',') : Math.abs(d) / 60}H`;
+    return `${two(Math.floor(here / 60))}:${two(here % 60)} · ${dh}`;
+  }catch(e){ return '—'; }
+}
 function update(){
   if(!on || !R) return;
-  const S = R.S, L = S.L || {}, c = S.feed || R.CH[S.ch], pw = S.power;
+  const S = R.S, L = S.L || {}, pw = S.power, sw = band === 'SW';
+  const exact = R.CH.find(x => Math.abs(x.f - S.freq) <= 2);
+  const c = S.feed || (S.chMode ? R.CH[S.ch] : exact) || null;
   lcd.classList.toggle('off', !pw);
-  lcd.style.setProperty('--b', LIGHT[light - 1]);
   root.parentNode.querySelector('.swled')?.classList.toggle('on', pw);
   const live = pw && S.streamState === 'LIVE', rx = live && L.open && L.sig > 0;
-  const ind = [['SW', 1, 1], [(c && c.mode) || 'AM', pw], ['SCAN', S.scan], ['LOCK', S.lock], ['LIVE', live], ['RX', rx, 1]];
   const now = new Date();
+  const ind = sw ? [['SW', 1, 1], [(c && c.mode) || 'AM', pw], ['SCAN', S.scan], ['LOCK', S.lock], ['LIVE', live], ['RX', rx, 1]]
+                 : [['AIR', 1, 1], [S.chMode ? 'CH' : 'VFO', pw, 1], [(c && c.mode) || 'AM', pw], ['SCAN', S.scan], ['MON', S.mon], ['LOCK', S.lock], ['LIVE', live], ['RX', rx, 1]];
   $('.inds').innerHTML = ind.map(([k, v, box]) => `<span class="${box ? 'box' : ''}${v && pw ? '' : ' g'}">${k}</span>`).join('')
-    + `<span class="r">${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}</span>`;
+    + `<span class="r">${two(now.getHours())}:${two(now.getMinutes())}</span>`;
   const f = S.freq || (c && c.f) || 0;
-  const fk = f + '|' + pw;
-  if($('.dg').dataset.k !== fk){ $('.dg').innerHTML = freqDigits(f); $('.dg').dataset.k = fk; }
-  const bd = EIBI.bandOf(f);
-  $('.fq .u b').textContent = bd ? bd.m + 'M' : '';
-  $('.ch .n').textContent = R.CH.length ? String(S.ch + 1).padStart(2, '0') + '/' + String(R.CH.length).padStart(2, '0') : '--';
-  $('.city').textContent = c ? c.city : '';
-  $('.st').textContent = c ? (c.world || c.station || '') : '';
-  const kv = k => root.querySelector(`[data-k="${k}"]`);
-  kv('lang').textContent = c ? `${langTxt(c.lang)} → ${tgtTxt(c.target)}` : '';
-  kv('prog').textContent = c ? progTxt(c) : '';
-  const nx = c && EIBI.nextOn(B.sched.filter(e => !/DIGITAL/i.test(e.station)), c.f, now);
-  kv('next').textContent = nx ? `${hm(nx.at.replace(':', ''))} ${nx.e.station.toUpperCase()} · ${langTxt(nx.e.lang)}` : '—';
-  kv('reg').textContent = `${B.zoneName()} · ${B.langName()} ${B.langEmpty ? 0 : B.stations.filter(B.isLit).length}`;
-  const ri = json(() => N.rxInfo(), {}), nt = json(() => N.net(), {});
-  kv('rx').textContent = ri.name ? `${ri.name}${ri.role ? ' · ' + ri.role : ''}` : (pw ? 'SE CONECTEAZĂ…' : '—');
-  kv('net').textContent = nt.metered == null ? '—' : `${nt.metered ? 'DATE MOBILE' : 'WI-FI'} · BUFFER ${String((nt.bufferMs || 0) / 1000).replace('.', ',')} S`;
-  // S-metrul: nivelul real al receptorului
-  const dbm = live ? LROP_APP.sdr.dbm : null;
-  const lit = dbm == null ? 0 : Math.round(SDR.meter(dbm, 8.5, 15.2, 16) * 16);
-  root.querySelectorAll('.bars i').forEach((b, i) => b.classList.toggle('on', pw && i < lit));
-  $('.dbm').textContent = dbm == null ? (pw ? (S.streamState || '').toUpperCase() : '') : `${sUnits(dbm)}  ${Math.round(dbm)} DBM`;
-  const snr = c && B.measured ? B.measured.get(c.f) : null;
-  $('.snr').textContent = snr != null ? `SNR ${Math.round(snr)} DB` : (c && c.zone && c.zone !== 'EU' && B.zone === 'WORLD' ? 'ZONA ' + c.zone : 'SNR —');
-  // benzile: banda curentă aprinsă, puncte = posturile din listă pe bandă (câte se aud)
-  const dots = m => { const n = R.CH.filter(x => x.band === m).length; return n ? '·'.repeat(Math.min(3, n)) : ''; };
-  $('.mini').innerHTML = BANDS().map(b => `<div data-m="${b.m}" class="${bd && b.m === bd.m ? 'cur' : ''}"><i>${dots(b.m)}</i>${b.m}</div>`).join('');
+  if($('.dg').dataset.k !== String(f)){ $('.dg').innerHTML = freqDigits(f); $('.dg').dataset.k = String(f); }
+  const bd = sw ? EIBI.bandOf(f) : null;
+  $('.fq .u b').textContent = sw ? (bd ? bd.m + 'M' : '') : (f >= 30000 ? 'VHF' : 'HF');
+  const kv = k => root.querySelector(`[data-k="${k}"]`), set = (k, t) => { const e = kv(k); if(e) e.textContent = t; };
+  const nt = json(() => N.net(), {});
+  set('net', nt.metered == null ? '—' : `${nt.metered ? 'DATE MOBILE' : 'WI-FI'} · BUFFER ${String((nt.bufferMs || 0) / 1000).replace('.', ',')} S`);
+  let dbm = null;
+  if(sw){
+    $('.ch .tag').textContent = 'CH';
+    $('.ch .n').textContent = R.CH.length ? two(S.ch + 1) + '/' + two(R.CH.length) : '--';
+    $('.city').textContent = c ? c.city : '';
+    $('.st').textContent = c ? (c.world || c.station || '') : '';
+    set('lang', c ? `${langTxt(c.lang)} → ${tgtTxt(c.target)}` : '');
+    set('prog', c ? progTxt(c) : '');
+    const nx = c && EIBI.nextOn(B.sched.filter(e => !/DIGITAL/i.test(e.station)), c.f, now);
+    set('next', nx && !(nx.e.station === c.station && nx.e.lang === c.lang) ? `${hm(nx.at.replace(':', ''))} ${nx.e.station.toUpperCase()} · ${langTxt(nx.e.lang)}` : '—');
+    set('country', `${c ? EIBI.countryName(c.itu) : '—'} · ${B.langName()} ${B.langEmpty ? 0 : B.stations.filter(B.isLit).length}`);
+    const ri = json(() => N.rxInfo(), {});
+    const role = ri.role && ri.role !== 'LOCAL' && ri.role !== 'AUTOMAT' ? ri.role + ' · ' : '';
+    set('rx', ri.name ? `${role}${ri.users >= 0 ? ri.users + ' ASC. · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
+    dbm = live ? LROP_APP.sdr.dbm : null;
+  } else {
+    $('.ch .tag').textContent = S.chMode ? 'CH' : 'VFO';
+    $('.ch .n').textContent = S.chMode ? two(S.ch + 1) + '/' + two(R.CH.length) : String(S.step).padStart(2, ' ') + 'K';
+    $('.city').textContent = c ? c.name : 'VFO';
+    $('.st').textContent = c ? groupName(c.group) : `PAS ${S.step} KHZ`;
+    set('tz', c ? tzTxt(c.tz) : '—');
+    const kiwi = c && c.rx && R.isSdr(c);
+    set('src', !c ? '—' : kiwi ? 'KIWISDR · ' + (json(() => N.rxInfo(), {}).name || '…') : c.url ? (c.source || 'STREAM') : 'LIVEATC · ' + (c.mount || ''));
+    set('info', c && c.info ? c.info : '—');
+    set('sql', S.mon ? 'DESCHIS (MON)' : Math.round(S.sql * 100) + ' %');
+    if(kiwi && live) dbm = LROP_APP.sdr.dbm;
+  }
+  // S-metrul: nivelul real al receptorului (SDR) sau nivelul radioului (stream-uri)
+  const lit = !pw ? 0 : dbm != null ? Math.round(SDR.meter(dbm, 8.5, 15.2, 16) * 16) : Math.round(Math.max(0, Math.min(1, S.level || 0)) * 16);
+  root.querySelectorAll('.bars i').forEach((b, i) => b.classList.toggle('on', i < lit));
+  $('.dbm').textContent = dbm != null ? `${sUnits(dbm)}  ${Math.round(dbm)} DBM` : (pw ? (live ? 'S' + Math.min(9, Math.round(lit / 16 * 10)) : (S.streamState || '').toUpperCase()) : '');
+  const snr = sw && c && B.measured ? B.measured.get(c.f) : null;
+  $('.snr').textContent = !sw ? (c && c.nominal ? 'FRECVENȚĂ ORIENTATIVĂ' : '') : snr != null ? `SNR ${Math.round(snr)} DB` : (c && c.place && c.place !== 'EU' ? 'RX LOCAL' : 'SNR —');
+  // rândul de jos: benzile (SW) sau grupurile (AIR); puncte = câte posturi / canale
+  if(sw){
+    const dots = m => { const n = R.CH.filter(x => x.band === m).length; return n ? '·'.repeat(Math.min(3, n)) : ''; };
+    $('.mini').innerHTML = BANDS().map(b => `<div data-m="${b.m}" class="${bd && b.m === bd.m ? 'cur' : ''}"><i>${dots(b.m)}</i>${b.m}</div>`).join('');
+  } else {
+    const dots = id => '·'.repeat(Math.min(3, R.CH.filter(x => x.group === id).length));
+    $('.mini').innerHTML = GROUPS().map(g => `<div data-m="${g.id}" class="${c && c.group === g.id ? 'cur' : ''}"><i>${dots(g.id)}</i>${g.id}</div>`).join('');
+  }
   // mesajele radioului (R.flash) rămân 2,5 s pe rândul de jos
   if(S.flash && S.flash !== lastFlash){ msg = S.flash; clearTimeout(msgT); msgT = setTimeout(() => { msg = null; update(); }, 2500); }
   lastFlash = S.flash;
   const held = S.held ? 'PAUZĂ · PWR = PLAY' : '';
-  const why = B.langEmpty ? `NIMIC ÎN ${B.langName()} ACUM SPRE ${B.zoneName()}` : '';
+  const why = sw && B.langEmpty ? `NIMIC ÎN ${B.langName()} ACUM` : '';
   $('.msg').textContent = msg || held || why || (pw && S.streamState && !['LIVE', 'OFF'].includes(S.streamState) ? S.streamState + '…' : '');
   // butoanele
   btns.pwr.classList.toggle('on', pw); btns.pwr.classList.toggle('idle', !pw || S.held);
-  btns.scan.classList.toggle('on', !!S.scan); btns.lock.classList.toggle('on', S.lock);
-  btns.zone.querySelector('small').textContent = B.zoneName();
-  btns.lang.querySelector('small').textContent = B.langName();
+  btns.scan.classList.toggle('on', !!S.scan);
+  btns.bnd.classList.toggle('on', sw);
+  btns.bnd.querySelector('small').innerHTML = sw ? '<b>SW</b> · AIR' : '<b>AIR</b> · SW';
+  if(btns.lock) btns.lock.classList.toggle('on', S.lock);
+  if(btns.lang) btns.lang.querySelector('small').textContent = B.langName();
+  if(btns.mon) btns.mon.classList.toggle('on', S.mon);
+  if(btns.step) btns.step.querySelector('small').textContent = S.step + ' KHZ';
   btns.lt.querySelector('em').innerHTML = [...Array(5)].map((_, i) => `<i class="${i < light ? 'on' : ''}"></i>`).join('');
 }
 
 return {
-  init(r, api){ R = r; B = api; build(); },
-  show(v){ on = v; document.body.classList.toggle('swmode', v); if(v) update(); else if(list) list.classList.remove('show'); },
+  init(r, api){
+    R = r; B = api; build();
+    on = true; document.body.classList.add('dash');
+    applyLight(); setBand(B.band);
+  },
+  setBand,
   update,
   back(){ if(list && list.classList.contains('show')){ list.classList.remove('show'); return true; } return false; },
 };
