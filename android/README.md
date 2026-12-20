@@ -17,10 +17,21 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 ## Ce e diferit față de site
 - **BAND** (în locul lui LIGHT): AIR ⇄ SW. Lumina = o atingere scurtă pe afișaj.
 - Apăsare lungă pe **BAND**: fixezi un receptor KiwiSDR din zona aleasă, sau AUTOMAT.
-- Pe SW, **SCAN ținut apăsat** = zona spre care emit posturile (EUROPA, AFRICA, ASIA, AM.NORD, AM.SUD,
-  OCEANIA; zonele fără nicio emisiune acum se sar), **STEP ținut apăsat** = limba (TOATE, ROMÂNĂ,
-  ENGLEZĂ, FRANCEZĂ, ITALIANĂ, GERMANĂ, SPANIOLĂ). Afișajul arată scurt, de ex. `AFRICA · FRANCEZĂ 2`.
-  Apăsarea scurtă face ce făcea; pe AIR apăsarea lungă rămâne ajutorul.
+- **Pe SW afișajul e altul** (`web/sw-dash.js`), în stilul bordurilor de mașină din anii '90: portocaliu
+  `#FF7E00` pe negru. Antena, SQL, VOL și scala dispar (volumul = butoanele telefonului). Afișajul arată:
+  frecvența pe 7 segmente și banda, CH, orașul și postul, LIMBĂ → zonă, PROGRAM (ora telefonului),
+  URMEAZĂ (ce vine după pe aceeași frecvență), REGIUNE, RECEPTOR (PRINCIPAL / REZERVA n / FIXAT / AUTOMAT),
+  REȚEA (Wi-Fi sau date mobile, bufferul), S-metrul real (S, dBm) și SNR-ul măsurat, benzile 49–16 m.
+- Butoane pe SW: PWR · **LIGHT − / +** (5 trepte, ținute minte) · BAND / ◀ · SCAN · ▶ /
+  **ZONE** · **LANG** · LOCK. ZONE = zona spre care emit posturile (EUROPA, WORLD, AFRICA, ASIA, AM.NORD,
+  AM.SUD, OCEANIA; zonele fără nicio emisiune acum se sar), LANG = limba (TOATE, ROMÂNĂ, ENGLEZĂ,
+  FRANCEZĂ, ITALIANĂ, GERMANĂ, SPANIOLĂ). Atingere pe rândul CH = lista posturilor; pe o bandă = postul
+  din bandă. Pe AIR totul e ca înainte.
+- **WORLD** = marii radiodifuzori internaționali (VOA, BBC, REE, Radio Martí, RRI, Voice of Turkey, Vatican,
+  Radio Slovakia, Radio Prague, CRI – singurul chinezesc –, NHK, KBS, RTI, AIR India, Voice of Vietnam,
+  Radio Thailand, IRIB, Voice of Korea, Radio Habana Cuba, RNZ Pacific, TWR, AWR), câte unul: emisiunea
+  spre Europa pe receptorul Europei; dacă nu are nimic spre Europa acum, cea spre altă zonă, pe
+  receptorul acelei zone.
 - **AUTOMAT** (implicit): fiecare zonă are un receptor fixat dinainte și două rezerve (`kiwi/Fixed.kt`,
   alese după SNR, fără limită de timp, 8 locuri, stabilitate). Pe EUROPA întâi cel mai apropiat de
   București. Aplicația merge direct pe principal și trece pe rezervă doar dacă nu dă sunet în 5 s, e plin
@@ -40,7 +51,7 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 
 ## Cum e făcută
 - `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, scala), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
+  (BAND, scala, zona/limba), `sw-dash.js` (afișajul SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
   Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
   `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`, iar în `kiwi/` clientul KiwiSDR,

@@ -61,7 +61,7 @@ class KiwiTunerTest {
     }
 
     @After fun tearDown() {
-        KiwiTuner.drop(); KiwiTuner.openTimeout = 5000; timer.shutdownNow(); runCatching { server.shutdown() }
+        KiwiTuner.drop(); KiwiTuner.openTimeout = 5000; KiwiTuner.fixedFor = { z -> Fixed.zone(z).map { it.id } }; timer.shutdownNow(); runCatching { server.shutdown() }
         extra.forEach { runCatching { it.shutdown() } }
     }
 
@@ -153,6 +153,26 @@ class KiwiTunerTest {
         val busy = bad("Plin", busy = true)
         KiwiTuner.candidatesFor = { _, _ -> listOf(busy, near).filter { !KiwiDirectory.isBusy(it) } }
         assertEquals("KN6KEZ București", KiwiTuner.acquire(5955.0, "am").first.rx.name)
+    }
+
+    @Test fun role_shows_principal_reserve_or_automatic() {
+        val busy = bad("Plin", busy = true)
+        KiwiTuner.fixedFor = { listOf(busy.id, near.id) }
+        KiwiTuner.candidatesFor = { _, _ -> listOf(busy, near).filter { !KiwiDirectory.isBusy(it) } }
+        KiwiTuner.acquire(5955.0, "am")
+        assertEquals("REZERVA 1", KiwiTuner.role)            // principalul era plin
+        KiwiTuner.drop(); KiwiDirectory.setListForTest(emptyList())
+        KiwiTuner.fixedFor = { listOf(near.id) }
+        KiwiTuner.candidatesFor = { _, _ -> listOf(near) }
+        KiwiTuner.acquire(5955.0, "am")
+        assertEquals("PRINCIPAL", KiwiTuner.role)
+        KiwiTuner.drop()
+        KiwiTuner.fixedFor = { emptyList() }
+        KiwiTuner.acquire(5955.0, "am")
+        assertEquals("AUTOMAT", KiwiTuner.role)               // din lista publică
+        KiwiTuner.drop()
+        KiwiTuner.drop()
+        assertEquals("", KiwiTuner.role)
     }
 
     @Test fun two_drops_in_a_row_go_to_reserve() {

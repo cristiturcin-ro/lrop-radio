@@ -96,29 +96,85 @@ function parse(text){
 // ce e în eter acum, câte una pe frecvență (preferăm emisiunile spre Europa)
 const forEurope = t => /\bEu|\bCEu|\bEEu|\bSEu|\bWEu|\bROU|\bBal|\bMEu|SEE/.test(t);
 // zona care, în principiu, se prinde bine din București: Europa + Orientul Mijlociu, Africa de Nord, Caucaz
-const forUs = t => forEurope(t) || /\bME\b|\bNAf|\bCau/.test(t);
+const forUs = t => forEurope(t) || /\bME\b|\bNAf|\bCau|\bIRN|\bIRQ|\bTUR/.test(t);
 // zonele de pe SCAN ținut apăsat: spre ce zonă emite postul (EiBi „Target”); receptorul e tot acolo
 const ZONES = [
   { id:'EU', name:'EUROPA',  test: forUs },
+  { id:'WORLD', name:'WORLD', test: () => true, world:true },
   { id:'AF', name:'AFRICA',  test: t => /Af\b|\bAf|NAf|WAf|EAf|SAf|CAf/.test(t) },
-  { id:'AS', name:'ASIA',    test: t => /\bAs|SAs|EAs|SEA|CAs|\bJ\b|\bCHN|\bIND|\bINS|\bPHL|\bTHA|\bKOR|\bTWN/.test(t) },
+  { id:'AS', name:'ASIA',    test: t => /\bAs|SAs|EAs|SEA|CAs|\bFE\b|\bJ\b|\bCHN|\bIND|\bINS|\bPHL|\bTHA|\bKOR|\bTWN|\bAFG|\bPAK|\bBGD|\bMYA|\bVTN/.test(t) },
   { id:'NA', name:'AM.NORD', test: t => /NAm|\bUSA|\bCAN|\bCNA|\bENA|\bWNA|\bMEX/.test(t) },
   { id:'SA', name:'AM.SUD',  test: t => /SAm|LAm|CAm|\bAm\b|\bB\b|\bARG|\bCLM|\bPRU|\bCUB/.test(t) },
   { id:'OC', name:'OCEANIA', test: t => /\bOc|\bAUS|\bNZL|\bPac|\bPNG/.test(t) },
 ];
+// WORLD: marii radiodifuzori internaționali + cei mici dar importanți (un singur post chinezesc: CRI)
+const WORLD = [
+  [/Voice of America|\bVOA\b/i, 'VOICE OF AMERICA'], [/\bBBC\b/i, 'BBC WORLD SERVICE'], [/R(adio)? Exterior/i, 'RADIO EXTERIOR ESPAÑA'],
+  [/R(adio)? Mart[ií]/i, 'RADIO MARTÍ'], [/R(adio)? Rom[aâ]nia Int/i, 'RADIO ROMANIA INT.'], [/Voice of Turkey/i, 'VOICE OF TURKEY'],
+  [/Vatican|Vaticana/i, 'RADIO VATICANA'], [/R(adio)? Slovakia/i, 'RADIO SLOVAKIA INT.'], [/R(adio)? Prague|R(adio)? Praha/i, 'RADIO PRAGUE'],
+  [/China R(adio)? Int|\bCRI\b/i, 'CHINA RADIO INT.'], [/\bNHK\b/i, 'NHK WORLD'], [/\bKBS World/i, 'KBS WORLD RADIO'],
+  [/R(adio)? Taiwan/i, 'RADIO TAIWAN INT.'], [/All India|Akashvani/i, 'ALL INDIA RADIO'], [/Voice of Vietnam$|VO Vietnam$/i, 'VOICE OF VIETNAM'],
+  [/R(adio)? Thailand/i, 'RADIO THAILAND'], [/\bIRIB\b|Pars Today|VO ?IRI/i, 'IRIB · PARS TODAY'], [/Voice of Korea/i, 'VOICE OF KOREA'],
+  [/R(adio)? Habana/i, 'RADIO HABANA CUBA'], [/\bRNZ\b|R(adio)? New Zealand/i, 'RNZ PACIFIC'], [/Trans World|\bTWR\b/i, 'TRANS WORLD RADIO'],
+  [/Adventist|\bAWR\b/i, 'ADVENTIST WORLD RADIO'],
+];
+const worldOf = station => { if(/DIGITAL/i.test(station)) return null; const w = WORLD.find(([re]) => re.test(station)); return w ? w[1] : null; };
 // limbile de pe STEP ținut apăsat (codurile EiBi; o emisiune poate avea mai multe: „E,F”)
 const LANGS = [
   { id:'',   name:'TOATE' },   { id:'RO', name:'ROMÂNĂ' },   { id:'E', name:'ENGLEZĂ' },  { id:'F', name:'FRANCEZĂ' },
   { id:'I',  name:'ITALIANĂ' },{ id:'D',  name:'GERMANĂ' },  { id:'S', name:'SPANIOLĂ' },
 ];
 const speaks = (lang, id) => !id || (lang || '').split(/[,\/ ;+-]+/).includes(id);
+const isNow = (e, now) => onTime(e.time, now.getUTCHours() * 60 + now.getUTCMinutes()) && onDay(e.days, (now.getUTCDay() + 6) % 7 + 1);
+// zona receptorului pe care se ascultă o emisiune: EU dacă e spre noi, altfel prima zonă care se potrivește
+const zoneOfTarget = t => (ZONES.find(z => !z.world && z.test(t)) || { id:null }).id;
+const decorate = e => Object.assign({}, e, { city: cityOf(e.station, e.itu), band: bandOf(e.f).m });
+// WORLD: câte o intrare pe radiodifuzor – emisiunile lui spre Europa (receptorul EU, doar reacord);
+// dacă nu are nimic spre Europa acum, cele spre altă zonă (receptorul acelei zone). Frecvența o alege
+// apoi radioul (onePerCity): cea care se aude cel mai bine / banda potrivită orei.
+function worldNow(list, now = new Date()){
+  const by = new Map();                                    // radiodifuzor → zonă → emisiuni
+  const seen = new Set();
+  for(const e of list){
+    if(!isNow(e, now) || seen.has(e.f)) continue;
+    const w = worldOf(e.station), z = w && zoneOfTarget(e.target);
+    if(!z) continue;
+    seen.add(e.f);
+    if(!by.has(w)) by.set(w, new Map());
+    const zs = by.get(w);
+    if(!zs.has(z)) zs.set(z, []);
+    zs.get(z).push(Object.assign(decorate(e), { zone:z, world:w }));
+  }
+  const out = [];
+  for(const zs of by.values()){
+    // spre Europa dacă are; altfel zona cu cele mai multe emisiuni acum (se aude mai sigur)
+    const pick = zs.get('EU') || [...zs.values()].sort((a, b) => b.length - a.length)[0];
+    out.push(...pick);
+  }
+  return out.sort((a, b) => a.f - b.f);
+}
+// ce urmează pe aceeași frecvență după emisiunea de acum (pentru afișaj): { at:'HH:MM', e } sau null
+function nextOn(list, f, now = new Date()){
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes(), dow = (now.getUTCDay() + 6) % 7 + 1;
+  let best = null;
+  for(const e of list){
+    if(e.f !== f) continue;
+    const m = /^(\d{2})(\d{2})-/.exec(e.time || ''); if(!m) continue;
+    const a = +m[1] * 60 + +m[2];
+    let d = (a - mins + 1440) % 1440; if(d === 0) continue;
+    if(!onDay(e.days, a < mins ? dow % 7 + 1 : dow)) continue;
+    if(!best || d < best.d) best = { d, at: m[1] + ':' + m[2], e };
+  }
+  return best;
+}
 function activeNow(list, now = new Date(), zone = 'EU'){
+  if(zone === 'WORLD') return worldNow(list, now);
   const inZone = (ZONES.find(z => z.id === zone) || ZONES[0]).test;
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
   const dow = (now.getUTCDay() + 6) % 7 + 1;
   const byF = new Map();
   for(const e of list){
-    if(!onTime(e.time, mins) || !onDay(e.days, dow) || !inZone(e.target)) continue;
+    if(!onTime(e.time, mins) || !onDay(e.days, dow) || !inZone(e.target) || /DIGITAL/i.test(e.station)) continue;   // DRM nu se aude pe AM
     const old = byF.get(e.f);
     if(!old || (forEurope(e.target) && !forEurope(old.target))) byF.set(e.f, e);
   }
@@ -132,5 +188,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks };
+return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
 })();

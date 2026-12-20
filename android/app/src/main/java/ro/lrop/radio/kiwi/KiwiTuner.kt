@@ -26,6 +26,11 @@ object KiwiTuner {
 
     /** zona aleasă în pagină (EU, AF, AS, NA, SA, OC) – pentru măsurătoare și lista de receptoare */
     @Volatile var zone = "EU"
+    /** rolul receptorului care cântă acum: FIXAT (ales de tine), PRINCIPAL, REZERVA n, AUTOMAT (lista publică) */
+    @Volatile var role = ""
+        private set
+    /** receptoarele fixate ale unei zone (în teste: altele) */
+    var fixedFor: (String) -> List<String> = { z -> Fixed.zone(z).map { it.id } }
 
     private var s: KiwiSession? = null
     private var sZone = "EU"
@@ -82,6 +87,7 @@ object KiwiTuner {
                 KiwiDirectory.markGood(rx)
                 works[z] = rx.id
                 Radio.rx = rx.name
+                role = roleOf(rx, z)
                 s = n; sZone = z
                 return n to n.gen
             } catch (e: KiwiSession.Busy) {
@@ -93,6 +99,11 @@ object KiwiTuner {
             }
         }
         throw last ?: IOException("NO RX")
+    }
+
+    private fun roleOf(rx: KiwiRx, z: String): String {
+        if (KiwiDirectory.pinned == rx.id) return "FIXAT"
+        return when (val i = fixedFor(z).indexOf(rx.id)) { -1 -> "AUTOMAT"; 0 -> "PRINCIPAL"; else -> "REZERVA $i" }
     }
 
     /** playerul a lăsat sesiunea: o ținem [linger] ms, poate vine imediat alt post */
@@ -108,5 +119,5 @@ object KiwiTuner {
     }
 
     /** oprește tot acum (ex. receptorul fixat s-a schimbat) */
-    @Synchronized fun drop() { pending?.cancel(false); pending = null; s?.close(); s = null; users = 0; works.clear(); drops.clear() }
+    @Synchronized fun drop() { pending?.cancel(false); pending = null; s?.close(); s = null; users = 0; works.clear(); drops.clear(); role = "" }
 }
