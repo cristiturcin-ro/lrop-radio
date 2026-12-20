@@ -12,21 +12,24 @@ import java.nio.ByteOrder
 import kotlin.math.pow
 
 /**
- * Cât de tare se aude fiecare post de pe scala SW, măsurat din cascada (W/F) receptorului zonei
- * (cel pe care cântă radioul, altfel principalul zonei – vezi KiwiTuner.order): o singură conexiune.
- * Pe receptorul care cântă, cascada se deschide cu aceeași marcă de timp ca sunetul, deci e aceeași
- * sesiune (nu ocupă încă un loc). Pe Wi-Fi se reîmprospătează la 10 minute; pe date mobile doar la
- * intrarea pe SW, la schimbarea zonei sau a receptorului (fără trafic în plus în mașină).
- * Mută centrul cascadei pe rând pe fiecare bandă (zoom 4 ≈ 1,8 kHz/bin) și, pentru fiecare post din
- * program, compară vârful pe ±2,5 kHz cu zgomotul benzii (percentila 30). Rezultatul (dB peste
- * zgomot) ajunge în pagină ca {type:'measure', levels:{f:dB}, name, zone}.
+ * Ce se aude acum pe unde scurte, MĂSURAT pe 6 receptoare fixe (câte unul pe continent: EU, AF, AS, NA,
+ * SA, OC – kiwi/Fixed.kt, cu rezervele lor). Pe fiecare se deschide cascada (W/F), se mută centrul pe
+ * rând pe fiecare bandă (zoom 4 ≈ 1,8 kHz/bin) și, pentru fiecare frecvență din program, se compară
+ * vârful pe ±2,5 kHz cu zgomotul benzii (percentila 30). Cele 6 se măsoară în paralel (~20–30 s).
+ * Pe receptorul care cântă, cascada se deschide cu aceeași marcă de timp ca sunetul (aceeași sesiune).
+ * Pe Wi-Fi: la intrarea pe SW și apoi la 15 minute; pe date mobile doar la intrarea pe SW / la cerere.
+ * Rezultatul ajunge în pagină ca {type:'measure', hubs:{EU:{name, loc, levels:{f:dB}}, …}}; pagina
+ * leagă fiecare post de receptorul pe care se aude cel mai bine, iar KiwiTuner pune acel receptor
+ * primul în zona lui (sunetul vine exact de unde s-a măsurat).
  */
 object SpectrumScanner {
     data class Band(val lo: Int, val hi: Int) { val center get() = (lo + hi) / 2 }
     val BANDS = listOf(Band(5900, 6200), Band(7200, 7450), Band(9400, 9900), Band(11600, 12100),
         Band(13570, 13870), Band(15100, 15800), Band(17480, 17900))
+    val HUBS = listOf("EU", "AF", "AS", "NA", "SA", "OC")
     private const val ZOOM = 4
-    private const val EVERY_MS = 10 * 60_000L
+    private const val EVERY_MS = 15 * 60_000L
+    private const val KEEP_MS = 3_600_000L
 
     @Volatile private var freqs: IntArray = IntArray(0)
     @Volatile private var wanted = false
@@ -36,18 +39,16 @@ object SpectrumScanner {
     /** sesiunea audio KiwiSDR deschisă acum (o setează KiwiSession) */
     @Volatile var audio: Pair<KiwiRx, Long>? = null
 
-    /** receptorul și zona ultimei măsurători (alt receptor → măsurăm din nou) */
-    @Volatile private var measuredOn: String? = null
-
-    /** frecvențele posturilor din program (kHz) și dacă pagina e pe SW */
-    /** ultima măsurătoare trimisă (o pagină reîncărcată o primește din nou, nu așteaptă 10 minute) */
+    /** ultima măsurătoare trimisă (o pagină reîncărcată o primește din nou) */
     @Volatile private var lastEvent: Pair<Long, JSONObject>? = null
 
-    /** ultima măsurătoare, dacă e proaspătă (pentru o pagină reîncărcată) */
-    fun lastJson(): String = lastEvent?.takeIf {
-        System.currentTimeMillis() - it.first < 3_600_000 && it.second.optString("zone") == KiwiTuner.zone
-    }?.second?.toString() ?: ""
+    /** în teste: receptoarele de încercat pentru un hub (implicit: cel care merge + principalul + rezervele) */
+    var hubCandidates: (String) -> List<KiwiRx> = { z -> KiwiTuner.hubOrder(z) }
 
+    /** ultima măsurătoare, dacă e proaspătă (pentru o pagină reîncărcată) */
+    fun lastJson(): String = lastEvent?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second?.toString() ?: ""
+
+    /** frecvențele posturilor din program (kHz) și dacă pagina e pe SW */
     @Synchronized fun configure(fs: IntArray, active: Boolean) {
         freqs = fs; wanted = active && fs.isNotEmpty()
         if (wanted && thread == null) { kick = true; thread = Thread(::loop, "spectrum").also { it.isDaemon = true; it.start() } }
@@ -59,20 +60,16 @@ object SpectrumScanner {
         var last = 0L
         try {
             while (wanted) {
-                val on = KiwiTuner.current?.takeIf { it.alive }?.rx?.id
-                val moved = on != null && measuredOn != null && measuredOn != on + "|" + KiwiTuner.zone
                 val due = !ro.lrop.radio.Net.metered() && System.currentTimeMillis() - last > EVERY_MS
-                if (kick || moved || due) {
+                if (kick || due) {
                     kick = false
-                    val res = runCatching { sweep() }.onFailure { Radio.log("SPECTRU: ${it.message}") }.getOrNull()
-                    if (res != null) {
+                    val res = runCatching { sweepAll(freqs) }.onFailure { Radio.log("SPECTRU: ${it.message}") }.getOrNull().orEmpty()
+                    if (res.isNotEmpty()) {
                         last = System.currentTimeMillis()
-                        measuredOn = res.rx.id + "|" + res.zone
-                        val lv = JSONObject(); res.levels.forEach { (f, db) -> lv.put(f.toString(), Math.round(db * 10) / 10.0) }
-                        val ev = JSONObject().put("type", "measure").put("levels", lv).put("name", res.rx.name).put("zone", res.zone)
+                        val ev = toEvent(res)
                         lastEvent = System.currentTimeMillis() to ev
                         Radio.emit(ev)
-                        Radio.log("SPECTRU: ${res.levels.count { it.value >= 10 }}/${res.levels.size} posturi se aud pe ${res.rx.name}")
+                        res.forEach { (z, r) -> Radio.log("SPECTRU $z: ${r.levels.count { it.value >= 15 }}/${r.levels.size} se aud pe ${r.rx.name}") }
                     } else { last = System.currentTimeMillis() - EVERY_MS + 30_000; if (ro.lrop.radio.Net.metered()) kick = true }   // reîncearcă în 30 s
                 }
                 Thread.sleep(1000)
@@ -81,24 +78,40 @@ object SpectrumScanner {
         } finally { synchronized(this) { thread = null } }
     }
 
-    data class Result(val levels: Map<Int, Double>, val rx: KiwiRx, val zone: String)
+    data class Result(val levels: Map<Int, Double>, val rx: KiwiRx)
 
-    /** o trecere prin toate benzile, pe receptorul zonei (sau pe rezerve, dacă nu se deschide); null dacă n-a mers */
-    private fun sweep(): Result? {
-        val z = KiwiTuner.zone
-        val aud = audio
-        val playing = KiwiTuner.current?.takeIf { it.alive }?.rx
-        val set = (listOfNotNull(playing) + KiwiTuner.order(z)).distinctBy { it.id }.take(3)
-        for (rx in set) {
-            val ts = if (aud != null && aud.first.id == rx.id) aud.second else System.currentTimeMillis()
-            val m = runCatching { sweepOne(rx, ts) }.getOrNull() ?: continue
-            return Result(m, rx, z)
+    fun toEvent(res: Map<String, Result>): JSONObject {
+        val hubs = JSONObject()
+        res.forEach { (z, r) ->
+            val lv = JSONObject(); r.levels.forEach { (f, db) -> lv.put(f.toString(), Math.round(db * 10) / 10.0) }
+            val live = KiwiDirectory.byId(r.rx.id)
+            hubs.put(z, JSONObject().put("name", r.rx.name).put("loc", live?.loc ?: "").put("id", r.rx.id).put("levels", lv))
         }
-        return null
+        return JSONObject().put("type", "measure").put("hubs", hubs).put("at", System.currentTimeMillis())
+    }
+
+    /** toate hub-urile în paralel; fiecare: primul receptor din ordinea lui care deschide cascada.
+     *  Receptorul care a măsurat trece primul în zona lui (KiwiTuner.prefer). */
+    fun sweepAll(fs: IntArray, hubs: List<String> = HUBS): Map<String, Result> {
+        val out = java.util.concurrent.ConcurrentHashMap<String, Result>()
+        val threads = hubs.map { z ->
+            Thread({
+                for (rx in hubCandidates(z).take(3)) {
+                    val aud = audio
+                    val ts = if (aud != null && aud.first.id == rx.id) aud.second else System.currentTimeMillis()
+                    val m = runCatching { sweepOne(rx, ts, fs) }.getOrNull() ?: continue
+                    out[z] = Result(m, rx); KiwiTuner.prefer(z, rx.id)
+                    return@Thread
+                }
+                Radio.log("SPECTRU $z: niciun receptor nu răspunde")
+            }, "spectrum-$z").also { it.isDaemon = true; it.start() }
+        }
+        threads.forEach { it.join(90_000) }
+        return HashMap(out)
     }
 
     /** un receptor: toate benzile cu posturi; null dacă nu s-a putut deschide cascada */
-    private fun sweepOne(rx: KiwiRx, ts: Long): Map<Int, Double>? {
+    private fun sweepOne(rx: KiwiRx, ts: Long, freqs: IntArray): Map<Int, Double>? {
         val wf = Waterfall(rx, ts)
         try {
             if (!wf.open()) return null
