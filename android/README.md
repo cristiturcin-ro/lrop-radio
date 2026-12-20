@@ -26,7 +26,8 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 - **O singură regiune, WORLD**: marii radiodifuzori (VOA, BBC, REE, Radio Martí, RRI, Voice of Turkey, Vatican,
   Radio Slovakia, Radio Prague, CRI – singurul chinezesc –, NHK, KBS, RTI, AIR India, Voice of Vietnam,
   Radio Thailand, IRIB, Voice of Korea, Radio Habana Cuba, RNZ Pacific, TWR, AWR) + **câte un post local
-  pentru fiecare altă țară** care emite acum (cel cu cele mai multe frecvențe, ținta în propria țară întâi).
+  pentru fiecare altă țară** care emite acum: întâi postul de știri / radioul public național (după nume),
+  apoi ținta în propria țară, apoi cele mai multe frecvențe. Posturile religioase nu intră.
   LANG filtrează după limbă (TOATE, RO, E, F, I, D, S).
 - **Receptorul se alege pentru fiecare post**: emisiunile spre Europa → receptoarele Europei (`&z=EU`,
   `kiwi/Fixed.kt`, cel mai apropiat de București întâi); posturile locale → un receptor din țara lor; celelalte

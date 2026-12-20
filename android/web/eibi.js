@@ -151,6 +151,12 @@ function placeOf(e){
 const countryName = itu => (COUNTRY[itu] || [0, 0, itu])[2];
 // nu sunt radiodifuzori: meteo, numere, balize, bruiaj, semnal orar, militari
 const UTILITY = /volmet|numbers|\bspy\b|marker|jammer|\bwx\b|meteo|\bfax\b|control|navy|coast ?guard|military|ejercito|air ?force|\bwwvh?\b|\bchu\b|time sig|\bVM[CW]\b|news service|beacon|\brttys?\b|digital|\bLOL\b|radio rural/i;
+// posturi religioase: nu intră ca post local al unei țări
+const RELIGIOUS = /mission[aá]r|evang[eé]l|gospel|christ|crist[oa]|igreja|iglesia|church|b[ií]bli|\bbible|faith|jesus|\bdeus\b|\bdios\b|adventist|novo tempo|aparecida|cat[oó]lic|ministr|new life|living water|reach beyond|\bHCJB\b|\bFEBC\b|\bELWA\b|\bKNLS\b|\bMWV\b|world voice|\bWEWN\b|\bEWTN\b|\bWHRI\b|\bWWCR\b/i;
+// posturi de știri / radioul public național: întâi, ca post local al unei țări
+const NEWS = /naci?onal|national|nasional|\bnews\b|not[ií]cias|informa|state radio|voice of|exterior|\bR(adio)?\.? ?\w+ Int|\b(RTM|RTV|RNE|SLBS|ZBC|ZNBC|NBC|PBS|ORTM|RTB)\b|radyo pilipinas|myanma radio|radio cairo/i;
+const plain = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const isNews = (name, itu) => NEWS.test(name) || plain(name).includes(plain(countryName(itu)).slice(0, 5));
 // WORLD: marii radiodifuzori internaționali + cei mici dar importanți (un singur post chinezesc: CRI)
 const WORLD = [
   [/Voice of America|\bVOA\b/i, 'VOICE OF AMERICA'], [/\bBBC\b/i, 'BBC WORLD SERVICE'], [/R(adio)? Exterior/i, 'RADIO EXTERIOR ESPAÑA'],
@@ -190,7 +196,7 @@ function worldNow(list, now = new Date()){
       big.get(w)[k].push(at(e, { world:w, group:w }));
       continue;
     }
-    if(!COUNTRY[e.itu] || e.itu === 'CLA') continue;
+    if(!COUNTRY[e.itu] || e.itu === 'CLA' || RELIGIOUS.test(e.station)) continue;
     seen.add(e.f);
     if(!local.has(e.itu)) local.set(e.itu, new Map());
     const st = local.get(e.itu), name = e.station.toUpperCase();
@@ -200,12 +206,13 @@ function worldNow(list, now = new Date()){
   const out = [];
   // marii radiodifuzori: spre Europa dacă au, altfel cealaltă emisiune (ascultată în zona ei)
   for(const o of big.values()) out.push(...(o.EU.length ? o.EU : o.X));
-  // câte un post pentru fiecare altă țară: întâi cel local (ținta = țara lui), apoi cel cu cele mai multe frecvențe acum
+  // câte un post pentru fiecare altă țară (fără cele religioase): întâi știrile / radioul public,
+  // apoi cel local (ținta = țara lui), apoi cel cu cele mai multe frecvențe acum
   for(const [itu, st] of local){
     if(bigItu.has(itu) || (itu === 'CHN')) continue;                 // China: doar CRI
     const home = e => e.target === itu || !e.target;
     const best = [...st.entries()].sort((a, b) =>
-      (b[1].some(home) - a[1].some(home)) || (b[1].length - a[1].length) || a[0].localeCompare(b[0]))[0];
+      (isNews(b[0], itu) - isNews(a[0], itu)) || (b[1].some(home) - a[1].some(home)) || (b[1].length - a[1].length) || a[0].localeCompare(b[0]))[0];
     const [name, es] = best;
     // orașul: capitala țării (numele postului poate semăna cu al altuia, ex. „RRI Cusco”, „RTM”)
     out.push(...es.map(e => at(e, { world: name, group: 'C:' + itu, city: CAPITAL[itu] || countryName(itu) })));
@@ -247,5 +254,5 @@ function season(now = new Date()){
   return 'b' + String(mo <= 3 ? y - 1 : y).padStart(2, '0');
 }
 
-return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, countryName, COUNTRY, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
+return { BANDS, bandOf, parse, activeNow, worldNow, nextOn, placeOf, countryName, COUNTRY, RELIGIOUS, NEWS, cityOf, season, onDay, onTime, forUs, ZONES, LANGS, speaks, WORLD };
 })();
