@@ -55,7 +55,11 @@ object UberTuner {
                 works = rx; Radio.rx = rx.name
                 s = n; users = 1
                 return n to n.gen
+            } catch (e: InterruptedException) {              // ai trecut la alt post cât se conecta: receptorul n-are nicio vină
+                n.close(); throw e
             } catch (e: IOException) {
+                n.close()
+                if (Thread.currentThread().isInterrupted) throw e
                 last = e
                 UberDirectory.markBusy(rx)
                 if (works?.id == rx.id) works = null

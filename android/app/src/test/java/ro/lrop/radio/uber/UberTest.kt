@@ -9,6 +9,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
@@ -97,13 +103,25 @@ class UberTest {
 
     private fun build(): ExoPlayer {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { UberDataSource() }))
+        val sink = PhoneSink(DefaultAudioSink.Builder(ctx).build())
+        val audio = RenderersFactory { h, _, au, _, _ -> arrayOf(MediaCodecAudioRenderer(ctx, MediaCodecSelector.DEFAULT, h, au, sink)) }
+        return ExoPlayer.Builder(ctx, audio).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { UberDataSource() }))
             .setLoadControl(NetLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 500, 3_000).build())).build().also {
                 it.setMediaItems(listOf(5980, 7285, 7375).map { f -> MediaItem.Builder().setUri(Uri.parse("uber://sdr?f=$f&m=am")).setMimeType(MimeTypes.AUDIO_OGG).build() })
                 it.repeatMode = Player.REPEAT_MODE_ALL
                 player = it
             }
     }
+    /** AudioTrack-ul fals „redă” pe loc tot ce primește; pe telefon, sunetul scris așteaptă până pornește redarea */
+    private class PhoneSink(s: AudioSink) : ForwardingAudioSink(s) {
+        private var wrote = false
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int) =
+            super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount).also { wrote = true }
+        override fun hasPendingData() = wrote
+        override fun flush() { wrote = false; super.flush() }
+        override fun reset() { wrote = false; super.reset() }
+    }
+
     private fun until(maxMs: Long, cond: () -> Boolean): Long {
         val t0 = System.currentTimeMillis()
         while (!cond()) {
@@ -187,6 +205,15 @@ class UberTest {
         assertEquals("A", UberTuner.acquire(5980.0, "am").first.rx.name)
     }
 
+    @Test fun changing_station_while_connecting_does_not_blame_the_receiver() {
+        val a = fake("A"); a.quiet = true; val b = fake("B"); use(a, b)
+        val t = Thread { runCatching { UberTuner.acquire(5980.0, "am") } }.apply { start() }
+        Thread.sleep(700); t.interrupt(); t.join(3000)
+        assertTrue("încă încearcă", !t.isAlive); assertEquals(0, b.asked.size)
+        a.quiet = false
+        assertEquals("A", UberTuner.acquire(7285.0, "am").first.rx.name)
+    }
+
     @Test fun directory_is_read_tolerantly() {
         val l = UberDirectory.parse("""{"count":2,"instances":[{"callsign":"X1","location":"Bakovci","latitude":46.6,"longitude":16.1,
             "public_url":"https://x1.example.org/","available_clients":49,"max_clients":50,"snr_1_8_30_mhz":36},{"name":"fără adresă"}]}""")
@@ -195,10 +222,11 @@ class UberTest {
     }
 
     companion object {
-        /** 60 ms SILK mono, conținut oarecare */
-        val OPUS = ByteArray(60) { if (it == 0) 0x18 else (it * 7).toByte() }
+        /** 60 ms SILK mono, conținut oarecare. Decodorul fals din Robolectric dă mai departe exact octeții primiți,
+         *  deci pachetul are mărimea sunetului decodat (60 ms la 48 kHz, 16 bit), ca playerul să numere timpul corect. */
+        val OPUS = ByteArray(5760) { if (it == 0) 0x18 else (it * 7).toByte() }
         /** pachetul n: primul cu metadate și nivel (−64,00 / −86,50 dB), restul doar cu diferența de timp */
-        fun packet(n: Int): ByteArray = ByteBuffer.allocate(200).order(ByteOrder.LITTLE_ENDIAN).run {
+        fun packet(n: Int): ByteArray = ByteBuffer.allocate(OPUS.size + 40).order(ByteOrder.LITTLE_ENDIAN).run {
             if (n % 80 == 0) { put(3); putLong(1_700_000_000_000_000_000L + n); put(byteArrayOf(0xE0.toByte(), 0x5D)); put(1); putShort(-6400); putShort(-8650) }
             else { put(0); put(byteArrayOf(0x80.toByte(), 0x8E.toByte(), 0x9C.toByte(), 0x39)) }
             put(OPUS)
