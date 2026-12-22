@@ -4,7 +4,6 @@ package ro.lrop.radio.kiwi
  * Protocolul KiwiSDR (portat din sdr.js): fiecare cadru începe cu 3 litere.
  *  "MSG k=v k=v"                       – mesaje de stare (audio_rate, sample_rate, too_busy, badp…)
  *  "SND" flags seq(4) smeter(2, BE) …  – sunet: PCM 16 bit big-endian sau IMA ADPCM (flags & 0x10)
- *  "W/F" …                             – cascada (spectrul), folosită de SpectrumScanner
  */
 class KiwiDecoder {
     sealed interface Frame

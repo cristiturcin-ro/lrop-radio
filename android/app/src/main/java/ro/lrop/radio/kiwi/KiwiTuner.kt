@@ -52,22 +52,6 @@ object KiwiTuner {
         return (listOfNotNull(pin, ok) + list).distinctBy { it.id }
     }
 
-    /** receptoarele de măsurat pentru un hub: cel care merge / a măsurat ultima dată, apoi principalul și
-     *  rezervele (fără cel fixat de mână: măsurătoarea e pentru alegerea automată) */
-    @Synchronized fun hubOrder(z: String): List<KiwiRx> {
-        val list = candidatesFor(9000.0, z)
-        val ok = works[z]?.let { id -> list.find { it.id == id } ?: rxFor(id) }
-        return (listOfNotNull(ok) + list).distinctBy { it.id }
-    }
-
-    /** receptorul care a măsurat hub-ul [z] trece primul (sunetul vine de unde s-a măsurat);
-     *  nu schimbă o conexiune care merge acum pe alt receptor al zonei */
-    @Synchronized fun prefer(z: String, id: String) {
-        val cur = s
-        if (cur != null && cur.alive && sZone == z && cur.rx.id != id) return
-        works[z] = id
-    }
-
     /** sesiunea + generația acordului (cititorul o dă la read) */
     @Synchronized fun acquire(f: Double, mode: String, z: String = "EU"): Pair<KiwiSession, Int> {
         val r = connect(f, mode, z)

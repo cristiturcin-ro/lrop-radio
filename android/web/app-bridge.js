@@ -12,11 +12,11 @@ let list = [];             // posturile trimise nativului (◀ ▶ din notificar
 let lastVol = -1, lastNoise = -1, lastSq = null;
 
 const freqTxt = f => f >= 30000 ? (f/1000).toFixed(3) + ' MHz' : f + ' kHz';
-// sursa fiecărui canal: stream direct, LiveATC, sau receptor KiwiSDR ales de partea nativă (kiwi://)
-// (c.hub pe SW: receptorul fix pe care s-a măsurat postul cel mai tare: EU, AF, AS, NA, SA, OC)
-const urlOf = c => c.rx ? `kiwi://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}` + (c.hub ? '&z=' + c.hub : '')
+// sursa fiecărui canal: stream direct, LiveATC sau receptor SDR ales de partea nativă
+// (uber:// = unde scurte, UberSDR · kiwi:// = aviație HF, KiwiSDR)
+const urlOf = c => c.rx ? `${c.group === 'SW' ? 'uber' : 'kiwi'}://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}`
                  : c.url || (c.mount ? CFG.streamBase + c.mount : null);
-const album = c => (c.rx ? 'KiwiSDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
+const album = c => (c.rx ? c.source || 'SDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 
 function setPlaylist(chs){                 // (și BAND o cheamă: AIR ⇄ SW, posturile SW care se aud)
   list = chs.filter(urlOf);
@@ -28,6 +28,8 @@ window.LROP_APP = {
   // nivelul și numele receptorului SDR curent (pentru S-metru și afișaj)
   sdr: {
     get dbm(){ const d = N.dbm(); return d < -900 ? null : d; },
+    // semnal peste zgomot (dB), măsurat de receptor chiar acum (doar pe SW)
+    get snr(){ const d = N.snr(); return d < -900 ? null : d; },
     get rx(){ const n = N.rxName(); return n ? { name:n } : null; },
   },
   connect(c){
@@ -44,7 +46,9 @@ window.LROP_APP = {
     const S = R.S, web = R.isSdr(S.feed);
     const v = web ? (S.power && !S.held && L.sig > 0 ? S.vol * S.vol * L.sig : 0) : Math.min(1, L.streamVol);
     const sq = (!web || S.mon || S.sql < .03) ? -1 : S.sql;
-    const n = L.noiseVol;
+    // SW: cât se face acordul se aude fâșâitul dintre posturi, ca atunci când treci cu acul peste scală
+    const tuning = S.feed && S.feed.group === 'SW' && S.power && !S.held && ['CONNECT', 'BUFFER'].includes(S.streamState);
+    const n = tuning ? S.vol * S.vol * .16 : L.noiseVol;
     if(Math.abs(v - lastVol) > .004 || (v === 0) !== (lastVol === 0) || sq !== lastSq){ lastVol = v; lastSq = sq; N.setLevels(v, sq); }
     if(Math.abs(n - lastNoise) > .002 || (n === 0) !== (lastNoise === 0)){ lastNoise = n; N.setNoise(n); }
   },
@@ -63,7 +67,7 @@ window.LROP_APP = {
   // aplicația redeschisă cât radioul cânta în fundal: pagina preia starea serviciului (după adresa postului)
   sync(){
     try{
-      const st = JSON.parse(N.status()), noRx = u => (u || '').replace(/&rx=[^&]*/, ''), c = list.find(x => noRx(urlOf(x)) === noRx(st.url));
+      const st = JSON.parse(N.status()), c = list.find(x => urlOf(x) === st.url);
       if(c && st.state !== 'OFF'){
         const S = R.S;
         S.power = true; S.held = !!st.held; S.feed = c; S.freq = c.f; S.streamState = st.state;
@@ -96,7 +100,7 @@ window.LROP_onNative = ev => {
       R.update(); R.syncBtns(); return;
     case 'scan':                                               // serviciul a oprit scanarea (pauză, ◀ ▶ din notificare)
       if(!ev.on && S.scan){ S.scan = null; R.update(); R.syncBtns(); } return;
-    case 'receivers': case 'eibi': case 'measure':
+    case 'receivers': case 'eibi':
       if(window.LROP_BAND) LROP_BAND.onNative(ev); return;
     case 'tune': {                                              // ◀ ▶ din notificare / Bluetooth
       const c = list[ev.index];

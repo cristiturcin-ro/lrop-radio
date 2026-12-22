@@ -198,16 +198,4 @@ class KiwiTunerTest {
         assertEquals("Africa de Sud", b.rx.name)
         assertEquals(2, conns.get())
     }
-
-    @Test fun measured_receiver_goes_first_in_its_zone() {
-        val other = twin("Masurat AF")
-        KiwiTuner.candidatesFor = { _, z -> if (z == "AF") listOf(near, other) else listOf(near) }
-        KiwiTuner.rxFor = { id -> listOf(near, other).find { it.id == id } }
-        KiwiTuner.prefer("AF", other.id)
-        assertEquals("Masurat AF", KiwiTuner.hubOrder("AF").first().name)
-        val (a, _) = KiwiTuner.acquire(9500.0, "am", "AF")
-        assertEquals("Masurat AF", a.rx.name)
-        val (b, _) = KiwiTuner.acquire(9600.0, "am", "AF")             // același hub: doar acord
-        assertEquals(a, b)
-    }
 }

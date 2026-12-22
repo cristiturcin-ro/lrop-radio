@@ -3,18 +3,16 @@ package ro.lrop.radio
 import org.json.JSONObject
 import ro.lrop.radio.kiwi.KiwiSession
 import ro.lrop.radio.kiwi.KiwiTuner
+import ro.lrop.radio.uber.UberTuner
 
-/** Ce arată afișajul SW despre receptor și rețea (Bridge.rxInfo / Bridge.net). */
+/** Ce arată afișajul despre receptor și rețea (Bridge.rxInfo / Bridge.net). */
 internal fun rxInfoJson(): String {
-    val s = KiwiTuner.current?.takeIf { it.alive }
-    // ascultătorii și locul din lista publică (actualizată la 6 ore), dacă receptorul e acolo
-    val live = s?.let { cur -> ro.lrop.radio.kiwi.KiwiDirectory.byId(cur.rx.id) } ?: s?.rx
+    val u = UberTuner.current?.takeIf { it.alive }
+    val k = KiwiTuner.current?.takeIf { it.alive }
     return JSONObject()
-        .put("name", s?.rx?.name ?: (Radio.rx ?: ""))
-        .put("loc", live?.loc ?: "")
-        .put("users", live?.users ?: -1)
-        .put("role", if (s != null) KiwiTuner.role else "")
-        .put("zone", KiwiTuner.currentPlace)
+        .put("name", u?.rx?.name ?: k?.rx?.name ?: (Radio.rx ?: ""))
+        .put("loc", u?.rx?.loc ?: "")
+        .put("role", u?.let { UberTuner.role(it.rx) } ?: "")
         .toString()
 }
 
@@ -22,6 +20,10 @@ internal fun netJson(): String {
     val m = Net.metered()
     return JSONObject()
         .put("metered", m)
-        .put("bufferMs", if (m) NetLoadControl.START_SLOW_MS else KiwiSession.PLAYER_START_MS)
+        .put("bufferMs", when {
+            m -> NetLoadControl.START_SLOW_MS
+            Radio.url?.startsWith("uber:") == true -> NetLoadControl.SW_START_MS
+            else -> KiwiSession.PLAYER_START_MS
+        })
         .toString()
 }
