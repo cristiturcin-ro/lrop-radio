@@ -23,6 +23,7 @@ object Radio {
     @Volatile var url: String? = null    // adresa lui (pagina îl regăsește după ea, chiar dacă lista s-a schimbat)
     @Volatile var held = false           // pauză venită din afară (notificare, alt player, căști scoase)
     @Volatile var dbm: Double? = null    // nivelul măsurat de receptorul SDR (etapa 3)
+    @Volatile var snr: Double? = null    // semnal peste zgomot (dB), măsurat de receptorul UberSDR
     @Volatile var rx: String? = null     // numele receptorului SDR
 
     /** setat de MainActivity cât timp pagina e încărcată; primește JSON-ul evenimentului */

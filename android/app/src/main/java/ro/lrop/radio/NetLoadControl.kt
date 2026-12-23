@@ -12,7 +12,7 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 /**
  * Când pornește sunetul: pe Wi-Fi după 0,5 s în buffer (ca până acum, pornire rapidă); pe date mobile
  * (în mașină) după 2 s, iar după o întrerupere după 4 s – pornește puțin mai târziu, dar sughițurile
- * rețelei nu se mai aud. Restul îl face DefaultLoadControl (delegat explicit: metodele implicite ale
+ * rețelei nu se mai aud. Unde scurte (uber://): 1 s pe Wi-Fi, 2 s după o întrerupere. Restul îl face DefaultLoadControl (delegat explicit: metodele implicite ale
  * interfeței Java nu trec prin „by” și ExoPlayer le-ar găsi neimplementate).
  */
 @UnstableApi
@@ -30,12 +30,22 @@ class NetLoadControl(private val d: DefaultLoadControl) : LoadControl {
         d.shouldContinuePreloading(timeline, mediaPeriodId, bufferedDurationUs)
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-        if (!Net.metered()) return d.shouldStartPlayback(parameters)
+        if (!Net.metered()) {
+            if (!isSw(parameters)) return d.shouldStartPlayback(parameters)
+            return parameters.bufferedDurationUs >= (if (parameters.rebuffering) SW_REBUFFER_MS else SW_START_MS) * 1000
+        }
         val needUs = (if (parameters.rebuffering) REBUFFER_SLOW_MS else START_SLOW_MS) * 1000
         return parameters.bufferedDurationUs >= needUs
     }
 
+    private fun isSw(p: LoadControl.Parameters): Boolean = runCatching {
+        val w = p.timeline.getPeriodByUid(p.mediaPeriodId.periodUid, Timeline.Period()).windowIndex
+        p.timeline.getWindow(w, Timeline.Window()).mediaItem.localConfiguration?.uri?.scheme == "uber"
+    }.getOrDefault(false)
+
     companion object {
+        const val SW_START_MS = 1_000L
+        const val SW_REBUFFER_MS = 2_000L
         const val START_SLOW_MS = 2_000L
         const val REBUFFER_SLOW_MS = 4_000L
     }

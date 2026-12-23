@@ -70,6 +70,7 @@ class RadioService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, shown).setSessionActivity(open).build()
         ro.lrop.radio.kiwi.KiwiDirectory.init(this)
+        ro.lrop.radio.uber.UberDirectory.init(this)
         Net.init(this)
         h.post(gate)
         instance = this
@@ -113,13 +114,15 @@ class RadioService : MediaSessionService() {
             artwork?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
             val url = o.getString("url")
             MediaItem.Builder().setMediaId(i.toString()).setUri(Uri.parse(url)).setMediaMetadata(md.build())
-                .apply { if (url.startsWith("kiwi:")) setMimeType(androidx.media3.common.MimeTypes.AUDIO_WAV) }
+                .apply {
+                    if (url.startsWith("kiwi:")) setMimeType(androidx.media3.common.MimeTypes.AUDIO_WAV)
+                    if (url.startsWith("uber:")) setMimeType(androidx.media3.common.MimeTypes.AUDIO_OGG)
+                }
                 .build()
         }
         val wasPlaying = player.playWhenReady
         val curUri = player.currentMediaItem?.localConfiguration?.uri
-        // postul ascultat acum rămâne același dacă e și în lista nouă (ex. lista SW reîmprospătată);
-        // pe SW receptorul (&rx=) poate diferi: postul continuă pe receptorul pe care cântă
+        // postul ascultat acum rămâne același dacă e și în lista nouă (ex. lista SW reîmprospătată)
         val same = curUri?.let { c -> items.indexOfFirst { it.localConfiguration?.uri?.let(::station) == station(c) } } ?: -1
         if (same >= 0 && playlistSig != null && player.mediaItemCount > 0) {
             fromPage {
@@ -148,8 +151,8 @@ class RadioService : MediaSessionService() {
         if (i !in 0 until player.mediaItemCount) return@fromPage
         reconnector.reset()
         Radio.held = false
-        // pe SW conexiunea Kiwi rămâne deschisă: doar acord nou (vezi KiwiTuner), fără stop/reconectare
-        if (!(isKiwi(i) && i != player.currentMediaItemIndex)) player.stop()
+        // pe SDR conexiunea rămâne deschisă: doar acord nou (UberTuner / KiwiTuner), fără stop/reconectare
+        if (!(isSdr(i) && i != player.currentMediaItemIndex)) player.stop()
         player.seekToDefaultPosition(i)
         Radio.index = i
         player.playWhenReady = true
@@ -218,8 +221,8 @@ class RadioService : MediaSessionService() {
 
     private fun station(u: Uri) = u.toString().replace(Regex("&rx=[^&]*"), "")
 
-    private fun isKiwi(i: Int) = i in 0 until player.mediaItemCount &&
-        player.getMediaItemAt(i).localConfiguration?.uri?.scheme == "kiwi"
+    private fun isSdr(i: Int) = i in 0 until player.mediaItemCount &&
+        player.getMediaItemAt(i).localConfiguration?.uri?.scheme.let { it == "kiwi" || it == "uber" }
 
     private val listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

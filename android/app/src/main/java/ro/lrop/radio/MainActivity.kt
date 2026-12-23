@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         fullscreen()
         ro.lrop.radio.kiwi.KiwiDirectory.init(this)
+        ro.lrop.radio.uber.UberDirectory.init(this)
 
         WebView.setWebContentsDebuggingEnabled(true)        // chrome://inspect pe laptop, cu telefonul pe USB
         web = WebView(this).apply {

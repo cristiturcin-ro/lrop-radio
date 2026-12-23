@@ -2,8 +2,8 @@
 
 Aceeași interfață ca `mobile.html`, dar sunetul îl redă telefonul (serviciu în prim-plan, Media3):
 merge cu ecranul blocat, are notificare cu ◀ ▶ și pauză, butoane Bluetooth, Wi-Fi lock și
-reconectare automată. În plus: banda **SW** (unde scurte prin KiwiSDR) cu scala de radio vechi și
-canale de aviație HF (VOLMET, Shanwick).
+reconectare automată. În plus: banda **SW** (unde scurte, recepție reală prin receptoare UberSDR) și
+canale de aviație HF (VOLMET, Shanwick, prin KiwiSDR).
 
 ## Instalare
 Pe telefon: **https://github.com/cristiturcin-ro/lrop-radio/releases/latest/download/lrop-radio.apk**
@@ -21,34 +21,34 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 - **LIGHT − / +**: 5 trepte, ținute minte, pe tot radioul (afișaj, butoane, carcasă), pe ambele benzi.
 - **AIR**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / MON · CH/VFO · STEP; LOCK = PWR ținut apăsat. Rânduri: ORA LOC,
   SURSA, INFO, SQUELCH, REȚEA; jos grupurile (o atingere = primul canal din grup).
-- **SW**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / LANG · LOCK. Rânduri: LIMBĂ → țintă, PROGRAM, URMEAZĂ, ȚARA,
-  RECEPTOR (hub-ul, dB-ii, locul), REȚEA; S-metrul real; jos benzile 49–16 m. Atingere pe rândul CH = lista.
-- **SW = ce se aude acum, măsurat.** Candidații sunt toate emisiunile EiBi în eter acum pe 49–16 m (fără
-  utilitare, DRM, posturi religioase; China doar CRI). Aplicația le măsoară din cascada (W/F) a **6 receptoare
-  fixe**, câte unul pe continent (EU, AF, AS, NA, SA, OC – `kiwi/Fixed.kt`, cu rezerve), în paralel
-  (`kiwi/SpectrumScanner.kt`). În listă rămân doar posturile cu ≥ 15 dB peste zgomot pe cel puțin un receptor,
-  câte o frecvență pe post (cea mai tare); fiecare se ascultă pe **receptorul pe care se aude cel mai bine**
-  (`&z=AF`…; la ±3 dB rămâne Europa / receptorul de acum). Receptorul care a măsurat e și cel care cântă.
-  Dacă postul de acum nu se aude, radioul trece pe cel mai tare. Pe Wi-Fi se măsoară la 15 minute; pe date
-  mobile doar la intrarea pe SW (~2 MB). Până la prima măsurătoare: posturile spre Europa, pe receptorul Europei.
-  Afișajul arată receptorul și dB-ii (RECEPTOR, SNR, lista de pe rândul CH). LANG filtrează după limbă.
-- Două posturi pe același receptor = aceeași conexiune (doar un acord nou); alt receptor = reconectare de 1–2 s.
-  Rezervele: fără sunet în 5 s, plin sau două căderi la rând → următorul.
-- **BAND ținut apăsat** = lista receptoarelor KiwiSDR (Europa, după distanță), cu **căutare după țară sau oraș**
-  (și în română: „Brazilia”, „Ungaria”…) în toată lista publică; atingi unul ca să-l fixezi, AUTOMAT îl eliberează.
-- **Date mobile** (mașină): sunetul pornește de la ~2 s în buffer (pe Wi-Fi 0,5 s) și ține până la ~4 s,
-  ca sughițurile rețelei să nu se audă.
-- Dacă receptorul închide conexiunea, radioul rămâne pe același post și se reconectează (nu sare pe următorul).
+- **SW**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / LANG · LOCK. Rânduri: LIMBĂ, PROGRAM, URMEAZĂ, ȚARA (kW și frecvența
+  de rezervă: atingere pe rând = trece pe ea), RECEPTOR, REȚEA; S-metrul și SNR-ul măsurate pe loc; jos benzile 75–16 m.
+  Atingere pe rândul CH = lista.
+- **SW = câte un receptor pe zonă, o listă verificată.** Sunetul vine de la receptoare UberSDR (ubersdr.org) așezate acolo
+  unde bat emisiunile (`uber/UberDirectory.kt`): EU Slovenia, ME Atena, AF Canare, NA Pennsylvania, SA Itajaí, IN Bangalore,
+  JP Yokohama, fiecare cu rezerve. Lista (`web/sw-list.js`) are emisiunile de cel puțin 90 kW spre zona receptorului, care
+  apar și în EiBi, și în ghidurile DX Guides (Tony Rogers): câte o frecvență pe post și limbă, într-o singură zonă o dată.
+  Lista merge pe zone; în aceeași zonă un post nou e doar un acord, în altă zonă se face o conexiune nouă.
+  Radioul ține minte SNR-ul posturilor ascultate: cele sub 10 dB trec la coada listei 3 zile.
+  Nu se măsoară nimic dinainte. Sub 12 dB peste zgomot afișajul propune rezerva; când emisiunea se termină, o spune;
+  când postul se mută pe altă frecvență la fix, radioul merge după el. LANG filtrează după limbă.
+- **Lista e pentru sezonul B26** (până pe 27 martie 2027). După aceea aplicația ia aceleași posturi din EiBi
+  (`EIBI.shortRows`), fără puteri, până se pune o listă nouă în `sw-list.js`.
+- Alt post din aceeași zonă = doar un acord pe aceeași conexiune (cu fâșâitul dintre posturi cât se face acordul). Pe rezervă se trece doar
+  dacă receptorul e plin, nu dă sunet în 8 s, cade de două ori la rând sau i-a expirat limita de timp.
+- **BAND ținut apăsat** = lista receptoarelor UberSDR, cu căutare; atingi unul ca să-l fixezi pentru zona postului ales, AUTOMAT îl eliberează.
+- **Date mobile** (mașină): sunetul pornește de la 2 s în buffer (pe Wi-Fi 1 s). Sunetul vine comprimat Opus.
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.
 
 ## Cum e făcută
 - `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, lista WORLD, limba), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi), `app-channels.js` (canalele HF).
+  (BAND, posturile de acum, limba), `sw-list.js` (lista scurtă), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi,
+  de rezervă), `app-channels.js` (canalele HF).
   Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
-  `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`, iar în `kiwi/` clientul KiwiSDR,
-  lista de receptoare și măsurarea spectrului.
+  `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`; în `uber/` clientul UberSDR (unde scurte), iar în
+  `kiwi/` clientul KiwiSDR (doar canalele HF de aviație).
 
 ## Depanare
 - Telefonul legat prin USB, cu „Depanare USB” pornită → în Chrome pe laptop `chrome://inspect`:
