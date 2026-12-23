@@ -111,7 +111,7 @@ const LANG = { E:'ENGLEZĂ', F:'FRANCEZĂ', D:'GERMANĂ', I:'ITALIANĂ', S:'SPAN
   C:'CHINEZĂ', J:'JAPONEZĂ', K:'COREEANĂ', P:'PORTUGHEZĂ', TU:'TURCĂ', FS:'PERSANĂ', HI:'HINDI', VN:'VIETNAMEZĂ', TB:'TIBETANĂ',
   UI:'UIGURĂ', BE:'BENGALEZĂ', UR:'URDU', PS:'PAȘTUNĂ', DR:'DARI', SWA:'SWAHILI', HA:'HAUSA', AM:'MIN NAN', AH:'AMHARICĂ', UK:'UCRAINEANĂ',
   BU:'BULGARĂ', HR:'CROATĂ', ARO:'AROMÂNĂ', SR:'SÂRBĂ', HU:'MAGHIARĂ', CZ:'CEHĂ', SK:'SLOVACĂ', PO:'POLONĂ', EO:'ESPERANTO', IN:'INDONEZIANĂ', TH:'THAI',
-  L:'LATINĂ', VAR:'MAI MULTE', CA:'CANTONEZĂ', KH:'KHMERĂ', BM:'BIRMANĂ', MO:'MONGOLĂ', AR:'ARMEANĂ', GR:'GREACĂ', AL:'ALBANEZĂ', TAM:'TAMILĂ', TAG:'FILIPINEZĂ' };
+  L:'LATINĂ', VAR:'MAI MULTE', CA:'CANTONEZĂ', KH:'KHMERĂ', BM:'BIRMANĂ', MO:'MONGOLĂ', AR:'ARMEANĂ', GR:'GREACĂ', AL:'ALBANEZĂ', TAM:'TAMILĂ', TAG:'FILIPINEZĂ', TT:'TĂTARĂ' };
 const langTxt = l => (l || '').split(/[,\/ ;+]+/).filter(Boolean).map(x => LANG[x] || x).join(', ') || '?';
 // EiBi e în UTC; pe afișaj ora telefonului (ca ceasul de sus)
 const hm = s => { const d = new Date(); d.setUTCHours(+s.slice(0, 2), +s.slice(2, 4), 0, 0);
