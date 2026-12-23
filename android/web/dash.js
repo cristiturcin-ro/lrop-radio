@@ -75,6 +75,7 @@ body.dash .swled{display:block}
 .swl .msg{font:22px/1 "VT323",monospace;text-align:center;padding:3px 0;border:1px solid rgba(255,126,0,.35);border-radius:3px;
   white-space:nowrap;overflow:hidden;text-transform:uppercase}
 .swl .msg:empty{visibility:hidden}
+.rxbox li.zn{color:#050302;background:#FF7E00;font:700 13px/1 "Barlow Condensed";letter-spacing:1.5px;padding:5px 6px;border:none;position:sticky;top:0}
 .swp{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;flex:none}
 .swp .btn{grid-column:span 2}
 .swp .btn.wide{grid-column:span 3}
@@ -110,7 +111,7 @@ const LANG = { E:'ENGLEZĂ', F:'FRANCEZĂ', D:'GERMANĂ', I:'ITALIANĂ', S:'SPAN
   C:'CHINEZĂ', J:'JAPONEZĂ', K:'COREEANĂ', P:'PORTUGHEZĂ', TU:'TURCĂ', FS:'PERSANĂ', HI:'HINDI', VN:'VIETNAMEZĂ', TB:'TIBETANĂ',
   UI:'UIGURĂ', BE:'BENGALEZĂ', UR:'URDU', PS:'PAȘTUNĂ', DR:'DARI', SWA:'SWAHILI', HA:'HAUSA', AM:'MIN NAN', AH:'AMHARICĂ', UK:'UCRAINEANĂ',
   BU:'BULGARĂ', HR:'CROATĂ', ARO:'AROMÂNĂ', SR:'SÂRBĂ', HU:'MAGHIARĂ', CZ:'CEHĂ', SK:'SLOVACĂ', PO:'POLONĂ', EO:'ESPERANTO', IN:'INDONEZIANĂ', TH:'THAI',
-  L:'LATINĂ', VAR:'MAI MULTE', CA:'CANTONEZĂ', KH:'KHMERĂ', BM:'BIRMANĂ', MO:'MONGOLĂ', AR:'ARMEANĂ', GR:'GREACĂ', AL:'ALBANEZĂ' };
+  L:'LATINĂ', VAR:'MAI MULTE', CA:'CANTONEZĂ', KH:'KHMERĂ', BM:'BIRMANĂ', MO:'MONGOLĂ', AR:'ARMEANĂ', GR:'GREACĂ', AL:'ALBANEZĂ', TAM:'TAMILĂ', TAG:'FILIPINEZĂ' };
 const langTxt = l => (l || '').split(/[,\/ ;+]+/).filter(Boolean).map(x => LANG[x] || x).join(', ') || '?';
 // EiBi e în UTC; pe afișaj ora telefonului (ca ceasul de sus)
 const hm = s => { const d = new Date(); d.setUTCHours(+s.slice(0, 2), +s.slice(2, 4), 0, 0);
@@ -268,8 +269,11 @@ function openList(){
   }
   list.querySelector('.bar span').textContent = band === 'SW' ? B.soon != null ? `ÎNCEP LA ${minTxt(B.soon)}` : `POSTURI ACUM · ${B.langEmpty ? 'TOATE' : B.langName()}` : 'CANALE · AIR';
   const S = R.S, cur = S.feed || R.CH[S.ch];
-  list.querySelector('ul').innerHTML = R.CH.map((c, i) => `<li data-i="${i}" class="${cur === c ? 'pin' : ''}">${cur === c ? '● ' : ''}${itemName(c)}
-    <small>${itemSub(c)}</small></li>`).join('') || '<li>Nimic acum.</li>';
+  // pe SW: titlu la fiecare zonă (și la cele care s-au auzit slab)
+  const head = c => band !== 'SW' ? '' : c !== cur && B.isWeak(c) ? 'S-AU AUZIT SLAB' : B.zoneName(c.zone);
+  let last = '';
+  list.querySelector('ul').innerHTML = R.CH.map((c, i) => { const h = head(c), t = h && h !== last ? `<li class="zn">${h}</li>` : ''; last = h; return t + `<li data-i="${i}" class="${cur === c ? 'pin' : ''}">${cur === c ? '● ' : ''}${itemName(c)}
+    <small>${itemSub(c)}</small></li>`; }).join('') || '<li>Nimic acum.</li>';
   list.classList.add('show');
   list.querySelector('li.pin')?.scrollIntoView({ block:'center' });
 }
@@ -332,7 +336,7 @@ function update(){
     set('next', nx ? `${hm(nx.time)} ${langTxt(nx.lang)} · ${nx.f}${nx.station !== c.station ? ' · ' + nx.station : ''}` : '—');
     set('country', c ? `${EIBI.countryName(c.itu)}${c.kw ? ` · ${c.kw} KW` : ''}${c.alt ? ` · REZ ${c.alt}` : ''}` : '—');
     const ri = json(() => N.rxInfo(), {});
-    set('rx', live && ri.name ? `${ri.role ? ri.role + ' · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ…' : '—'));
+    set('rx', live && ri.name ? `${ri.role ? ri.role + ' · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ · ' + B.zoneName(c && c.zone) : c ? B.zoneName(c.zone) : '—'));
     dbm = live ? LROP_APP.sdr.dbm : null;
   } else {
     $('.ch .tag').textContent = S.chMode ? 'CH' : 'VFO';
@@ -351,6 +355,7 @@ function update(){
   root.querySelectorAll('.bars i').forEach((b, i) => b.classList.toggle('on', i < lit));
   $('.dbm').textContent = dbm != null ? `${sUnits(dbm)}  ${Math.round(dbm)} DBM` : (pw ? (live ? 'S' + Math.min(9, Math.round(lit / 16 * 10)) : (S.streamState || '').toUpperCase()) : '');
   const snr = sw && live ? LROP_APP.sdr.snr : null;
+  if(snr != null && S.feed) B.listen(S.feed, snr);
   weakAt = snr != null && snr < WEAK_DB ? weakAt || Date.now() : 0;
   $('.snr').textContent = !sw ? (c && c.nominal ? 'FRECVENȚĂ ORIENTATIVĂ' : '') : snr != null ? `SNR ${Math.round(snr)} DB` : '';
   // rândul de jos: benzile (SW) sau grupurile (AIR); puncte = câte posturi / canale

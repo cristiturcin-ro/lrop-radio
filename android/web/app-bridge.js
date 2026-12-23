@@ -14,7 +14,7 @@ let lastVol = -1, lastNoise = -1, lastSq = null;
 const freqTxt = f => f >= 30000 ? (f/1000).toFixed(3) + ' MHz' : f + ' kHz';
 // sursa fiecărui canal: stream direct, LiveATC sau receptor SDR ales de partea nativă
 // (uber:// = unde scurte, UberSDR · kiwi:// = aviație HF, KiwiSDR)
-const urlOf = c => c.rx ? `${c.group === 'SW' ? 'uber' : 'kiwi'}://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}`
+const urlOf = c => c.rx ? `${c.group === 'SW' ? 'uber' : 'kiwi'}://sdr?f=${c.f}&m=${(c.mode || 'AM').toLowerCase()}` + (c.zone ? '&z=' + c.zone : '')
                  : c.url || (c.mount ? CFG.streamBase + c.mount : null);
 const album = c => (c.rx ? c.source || 'SDR' : c.url ? (c.source || 'Stream') : 'LiveATC') + ' · ' + CFG.brand;
 

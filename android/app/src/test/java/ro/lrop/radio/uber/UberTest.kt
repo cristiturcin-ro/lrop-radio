@@ -96,7 +96,12 @@ class UberTest {
     private val fakes = ArrayList<Fake>()
     private var player: ExoPlayer? = null
     private fun fake(name: String, full: Boolean = false) = Fake(name, full).also { fakes += it }
-    private fun use(vararg f: Fake) { UberTuner.fixed = { f.map { it.rx } }; UberTuner.others = { emptyList() } }
+    private fun use(vararg f: Fake) = zones(*f.map { "" to it }.toTypedArray())
+    /** receptoarele pe zone; zona goală = peste tot */
+    private fun zones(vararg z: Pair<String, Fake>) {
+        UberTuner.fixed = { want -> z.filter { it.first.isEmpty() || it.first == want }.map { it.second.rx } }
+        UberTuner.others = { emptyList() }
+    }
 
     @Before fun setUp() { UberDirectory.clearBusy(); UberTuner.openTimeout = 2000; UberTuner.drop() }
     @After fun tearDown() { player?.release(); UberTuner.drop(); fakes.forEach { it.stop() }; ro.lrop.radio.Net.forceMetered = null }
@@ -107,7 +112,7 @@ class UberTest {
         val audio = RenderersFactory { h, _, au, _, _ -> arrayOf(MediaCodecAudioRenderer(ctx, MediaCodecSelector.DEFAULT, h, au, sink)) }
         return ExoPlayer.Builder(ctx, audio).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { UberDataSource() }))
             .setLoadControl(NetLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 20_000, 500, 3_000).build())).build().also {
-                it.setMediaItems(listOf(5980, 7285, 7375).map { f -> MediaItem.Builder().setUri(Uri.parse("uber://sdr?f=$f&m=am")).setMimeType(MimeTypes.AUDIO_OGG).build() })
+                it.setMediaItems(listOf(5980, 7285, 7375).map { f -> MediaItem.Builder().setUri(Uri.parse("uber://sdr?f=$f&m=am&z=EU")).setMimeType(MimeTypes.AUDIO_OGG).build() })
                 it.repeatMode = Player.REPEAT_MODE_ALL
                 player = it
             }
@@ -168,6 +173,31 @@ class UberTest {
         val tune = until(8000) { p.playbackState == Player.STATE_READY && p.currentMediaItemIndex == 1 }
         println("ACORD: $tune ms"); assertTrue("acordul: $tune ms", tune in 0..3000)
         assertEquals("s-a reconectat la schimbarea postului", 1, a.asked.size)
+    }
+
+    @Test fun each_zone_has_its_receiver_and_keeps_the_connection_inside_the_zone() {
+        val eu = fake("Slovenia"); val jp = fake("Japonia"); zones("EU" to eu, "JP" to jp)
+        assertEquals("Slovenia", UberTuner.acquire(5980.0, "am", "EU").first.rx.name)
+        assertEquals("Slovenia", UberTuner.acquire(7285.0, "am", "EU").first.rx.name)
+        assertEquals("s-a reconectat în aceeași zonă", 1, eu.asked.size)
+        val (s, g) = UberTuner.acquire(9750.0, "am", "JP")
+        assertEquals("Japonia", s.rx.name); assertEquals("", UberTuner.role(s.rx)); assertTrue(s.next(g)!!.isNotEmpty())
+        assertTrue(jp.asked[0], jp.asked[0].contains("frequency=9750000"))
+        assertEquals("Slovenia", UberTuner.acquire(5980.0, "am", "EU").first.rx.name)
+    }
+
+    @Test fun a_dead_zone_does_not_borrow_a_receiver_from_another() {
+        val eu = fake("Slovenia"); val jp = fake("Japonia", full = true); zones("EU" to eu, "JP" to jp)
+        assertTrue(runCatching { UberTuner.acquire(9750.0, "am", "JP") }.isFailure)
+        assertEquals(0, eu.asked.size)
+        assertEquals("Slovenia", UberTuner.acquire(5980.0, "am", "EU").first.rx.name)
+    }
+
+    @Test fun every_zone_in_the_station_list_has_receivers() {
+        val js = java.io.File("../web/sw-list.js").readText()
+        val zones = Regex("""(?m)^([A-Z]{2}) \d{4}-\d{4} [A-Z0-9]{3} """).findAll(js).map { it.groupValues[1] }.toSet()
+        assertEquals(UberDirectory.ZONES.keys, zones)
+        assertTrue(UberDirectory.ZONES.values.all { it.size >= 2 && it.all { r -> r.url.startsWith("https://") } })
     }
 
     @Test fun a_full_receiver_is_skipped() {

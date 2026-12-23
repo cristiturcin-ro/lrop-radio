@@ -41,12 +41,12 @@ class Bridge(private val act: MainActivity) {
     @JavascriptInterface fun net(): String = netJson()
 
     /** receptoarele UberSDR (BAND ținut apăsat); lista publică se citește pe alt fir */
-    @JavascriptInterface fun receivers(): String = UberDirectory.toJson()
+    @JavascriptInterface fun receivers(zone: String): String = UberDirectory.toJson(zone)
     @JavascriptInterface fun loadReceivers() { Thread { UberDirectory.all(); Radio.emit(org.json.JSONObject().put("type", "receivers")) }.start() }
-    @JavascriptInterface fun pinReceiver(id: String) {
-        UberDirectory.pinned = id.ifEmpty { null }; UberDirectory.clearBusy()
+    @JavascriptInterface fun pinReceiver(id: String, zone: String) {
+        UberDirectory.pin(zone, id.ifEmpty { null }); UberDirectory.clearBusy()
         Thread { UberTuner.drop() }.start()
-        Radio.log("SDR fixat: ${id.ifEmpty { "automat" }}")
+        Radio.log("SDR fixat ($zone): ${id.ifEmpty { "automat" }}")
     }
     @JavascriptInterface fun eibi(): String = EiBi.text(act)
     @JavascriptInterface fun refreshEibi(season: String) = EiBi.refresh(act.applicationContext, season)

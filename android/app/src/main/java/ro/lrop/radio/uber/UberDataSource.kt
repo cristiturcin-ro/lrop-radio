@@ -9,7 +9,7 @@ import ro.lrop.radio.Radio
 import java.io.IOException
 import java.io.InterruptedIOException
 
-/** uber://sdr?f=5980&m=am → sunetul receptorului UberSDR, ca flux Ogg/Opus pentru ExoPlayer. */
+/** uber://sdr?f=5980&m=am&z=EU (z = zona, deci receptorul) → sunetul receptorului UberSDR, ca flux Ogg/Opus pentru ExoPlayer. */
 @UnstableApi
 class UberDataSource : BaseDataSource(/* isNetwork = */ true) {
     private var uri: Uri? = null
@@ -23,7 +23,7 @@ class UberDataSource : BaseDataSource(/* isNetwork = */ true) {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
         val f = dataSpec.uri.getQueryParameter("f")?.toDoubleOrNull() ?: throw IOException("fără frecvență")
-        val (s, g) = quietly { UberTuner.acquire(f, dataSpec.uri.getQueryParameter("m")?.lowercase() ?: "am") }
+        val (s, g) = quietly { UberTuner.acquire(f, dataSpec.uri.getQueryParameter("m")?.lowercase() ?: "am", dataSpec.uri.getQueryParameter("z") ?: UberDirectory.HOME) }
         session = s; gen = g
         ogg = OggOpus(); cur = ogg.header(s.channels); pos = 0
         transferStarted(dataSpec)

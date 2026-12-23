@@ -2,7 +2,7 @@
 
 Aceeași interfață ca `mobile.html`, dar sunetul îl redă telefonul (serviciu în prim-plan, Media3):
 merge cu ecranul blocat, are notificare cu ◀ ▶ și pauză, butoane Bluetooth, Wi-Fi lock și
-reconectare automată. În plus: banda **SW** (unde scurte, recepție reală printr-un receptor UberSDR) și
+reconectare automată. În plus: banda **SW** (unde scurte, recepție reală prin receptoare UberSDR) și
 canale de aviație HF (VOLMET, Shanwick, prin KiwiSDR).
 
 ## Instalare
@@ -24,16 +24,19 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 - **SW**: PWR · LIGHT · BAND / ◀ · SCAN · ▶ / LANG · LOCK. Rânduri: LIMBĂ, PROGRAM, URMEAZĂ, ȚARA (kW și frecvența
   de rezervă: atingere pe rând = trece pe ea), RECEPTOR, REȚEA; S-metrul și SNR-ul măsurate pe loc; jos benzile 75–16 m.
   Atingere pe rândul CH = lista.
-- **SW = un receptor, o listă scurtă.** Sunetul vine de la UN receptor UberSDR (ubersdr.org) din Europa centrală
-  (`uber/UberDirectory.kt`: S55HH Slovenia, apoi rezervele). Lista (`web/sw-list.js`) are doar emisiunile spre Europa
-  de cel puțin 90 kW care apar și în EiBi, și în ghidurile DX Guides (Tony Rogers): câte o frecvență pe post și limbă.
+- **SW = câte un receptor pe zonă, o listă verificată.** Sunetul vine de la receptoare UberSDR (ubersdr.org) așezate acolo
+  unde bat emisiunile (`uber/UberDirectory.kt`): EU Slovenia, ME Atena, AF Canare, NA Pennsylvania, SA Itajaí, IN Bangalore,
+  JP Yokohama, fiecare cu rezerve. Lista (`web/sw-list.js`) are emisiunile de cel puțin 90 kW spre zona receptorului, care
+  apar și în EiBi, și în ghidurile DX Guides (Tony Rogers): câte o frecvență pe post și limbă, într-o singură zonă o dată.
+  Lista merge pe zone; în aceeași zonă un post nou e doar un acord, în altă zonă se face o conexiune nouă.
+  Radioul ține minte SNR-ul posturilor ascultate: cele sub 10 dB trec la coada listei 3 zile.
   Nu se măsoară nimic dinainte. Sub 12 dB peste zgomot afișajul propune rezerva; când emisiunea se termină, o spune;
   când postul se mută pe altă frecvență la fix, radioul merge după el. LANG filtrează după limbă.
 - **Lista e pentru sezonul B26** (până pe 27 martie 2027). După aceea aplicația ia aceleași posturi din EiBi
   (`EIBI.shortRows`), fără puteri, până se pune o listă nouă în `sw-list.js`.
-- Alt post = doar un acord pe aceeași conexiune (cu fâșâitul dintre posturi cât se face acordul). Pe rezervă se trece doar
+- Alt post din aceeași zonă = doar un acord pe aceeași conexiune (cu fâșâitul dintre posturi cât se face acordul). Pe rezervă se trece doar
   dacă receptorul e plin, nu dă sunet în 8 s, cade de două ori la rând sau i-a expirat limita de timp.
-- **BAND ținut apăsat** = lista receptoarelor UberSDR, cu căutare; atingi unul ca să-l fixezi, AUTOMAT îl eliberează.
+- **BAND ținut apăsat** = lista receptoarelor UberSDR, cu căutare; atingi unul ca să-l fixezi pentru zona postului ales, AUTOMAT îl eliberează.
 - **Date mobile** (mașină): sunetul pornește de la 2 s în buffer (pe Wi-Fi 1 s). Sunetul vine comprimat Opus.
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.

@@ -1,8 +1,10 @@
 /* ================= BAND: AIR ⇄ SW (doar în aplicație) =================
    - BAND comută între AIR (canalele de aviație) și SW (unde scurte). Afișajul și butoanele: dash.js.
-   - SW = recepție reală, de pe UN receptor UberSDR din Europa (uber/UberDirectory.kt), cu lista scurtă și
-     verificată din sw-list.js: ce emite ACUM spre Europa cu putere mare, câte o frecvență pe post și limbă.
-     Nu se mai măsoară nimic dinainte: cât de bine se aude se vede pe loc, din semnalul receptorului.
+   - SW = recepție reală, prin receptoare UberSDR (uber/UberDirectory.kt): câte unul pe zonă (Slovenia, Atena,
+     Canare, Pennsylvania, Brazilia, India, Japonia). Lista din sw-list.js: ce emite ACUM, cu putere mare, spre
+     zona receptorului; câte o frecvență pe post și limbă. Lista merge pe zone, deci ◀ ▶ schimbă rar receptorul.
+     Nu se măsoară nimic dinainte. Radioul ține minte cât de bine s-a auzit fiecare post pe care l-ai ascultat;
+     cele care s-au auzit slab trec la coada listei câteva zile.
    - Postul ascultat rămâne același când își schimbă frecvența la fix; când emisiunea se termină, afișajul o spune.
    - Rezerva: a doua frecvență a emisiunii (atingere pe rândul ȚARA).
    - Fiecare bandă își ține minte ultimul post. BAND ținut apăsat = alegi receptorul (sau AUTOMAT).
@@ -20,6 +22,8 @@ let AIR_CH = [], AIR_FEEDS = [], AIR_BANDS = [];
 let rows = [], sched = [];            // emisiunile zilei (lista scurtă) · EiBi, pentru când lista scurtă a expirat
 let stations = [];                    // ce arată radioul acum
 let soon = null;                      // nimic în eter: ora (UTC, minute) la care încep posturile arătate
+const WEAK = 10, WEAK_DAYS = 3;       // SNR (dB) sub care un post trece la coadă, și pentru câte zile
+let heard = store.get('swheard', {});  // „post|zonă|kHz” → [SNR mediu, când]
 let langEmpty = false;                // limba aleasă nu are nimic acum (lista arată toate limbile)
 const objs = new Map();               // post + limbă → obiect-canal, același toată ziua (S.feed nu se schimbă)
 const mem = store.get('bandmem', { AIR:null, SW:null });
@@ -27,12 +31,14 @@ let lang = store.get('lang', '');
 const langName = () => (EIBI.LANGS.find(l => l.id === lang) || EIBI.LANGS[0]).name;
 const isSw = c => !!c && c.group === 'SW';
 const curSw = () => R && isSw(R.S.feed) ? R.S.feed : null;
+const picked = () => curSw() || (R && band === 'SW' && isSw(R.CH[R.S.ch]) ? R.CH[R.S.ch] : null);   // și cu radioul oprit
 
 /* ---------------- lista scurtă ---------------- */
 function loadRows(now = new Date()){
   const L = window.SW_LIST, day = now.toISOString().slice(0, 10);
   const src = day >= L.from && day <= L.to
-    ? L.rows.map(r => { const p = r.split(' '); return { time:p[0], st:p[1], lang:p[2], f:+p[3], kw:+p[4], alt:+p[5] || 0 }; })
+    ? L.rows.map(r => { const p = r.split(' '); return { zone:p[0], time:p[1], st:p[2], lang:p[3], f:+p[4], kw:+p[5], alt:+p[6] || 0, days:p[7] || '' }; })
+        .filter(r => EIBI.onDay(r.days, (now.getUTCDay() + 6) % 7 + 1))
     : EIBI.shortRows(sched, L.stations, now);
   rows = src.map(r => { const s = EIBI.mins(r.time), e = EIBI.mins(r.time.slice(5)) || 1440;
     return Object.assign(r, { s, e: e <= s ? e + 1440 : e }); });
@@ -42,11 +48,11 @@ const utc = d => d.getUTCHours() * 60 + d.getUTCMinutes();
 function toChannel(r){
   const key = r.st + '|' + r.lang, st = SW_LIST.stations[r.st];
   let c = objs.get(key);
-  if(!c){ c = { key, group:'SW', mode:'AM', rx:['auto'], source:'UberSDR', st:r.st, lang:r.lang, target:'Eu', days:'',
+  if(!c){ c = { key, group:'SW', mode:'AM', rx:['auto'], source:'UberSDR', st:r.st, lang:r.lang,
                 city:st.city, btn:st.city, station:st.name, world:st.name, itu:st.itu, name:st.city + ' · ' + st.name }; objs.set(key, c); }
   c.over = false;
-  const slot = r.time + r.f;
-  if(c.slot !== slot) Object.assign(c, { slot, f:r.f, alt:r.alt, kw:r.kw, time:r.time });    // altă emisiune: frecvența ei
+  const slot = r.zone + r.time + r.f;
+  if(c.slot !== slot) Object.assign(c, { slot, zone:r.zone, f:r.f, alt:r.alt, kw:r.kw, time:r.time, days:r.days });    // altă emisiune: frecvența ei
   c.band = (EIBI.bandOf(c.f) || {}).m;
   return c;
 }
@@ -59,10 +65,10 @@ function refreshStations(now = new Date()){
     const wait = r => (r.s - t + 1440) % 1440, first = Math.min(...rows.map(wait));
     live = rows.filter(r => wait(r) === first); soon = live[0].s;
   }
-  const on = live.filter(r => { const k = r.st + r.lang; return !seen.has(k) && seen.add(k); }).map(toChannel);
+  const on = clash(live.filter(r => { const k = r.st + r.lang; return !seen.has(k) && seen.add(k); }).map(toChannel), picked());
   const spoken = on.filter(c => !lang || c.lang === lang);
   langEmpty = !!lang && !spoken.length;
-  stations = (langEmpty ? on : spoken).sort((a, b) => a.f - b.f);
+  stations = (langEmpty ? on : spoken).sort(order);
   const cur = curSw();
   if(cur && !on.includes(cur)) follow(cur, on);
   if(band === 'SW'){
@@ -73,17 +79,50 @@ function refreshStations(now = new Date()){
   }
   if(DASH) DASH.update();
 }
+// Două posturi pe aceeași frecvență, în zone diferite: radioul le deosebește după frecvență, deci al doilea trece
+// pe rezerva lui (sau lipsește cât ține suprapunerea). Cel ales (cur) are întâietate.
+function clash(all, cur){
+  const near = (a, b) => Math.abs(a - b) <= 2, out = [];
+  for(const c of [...all].sort((a, b) => (b === cur) - (a === cur))){
+    if(out.some(o => near(o.f, c.f))){
+      if(!c.alt || out.some(o => near(o.f, c.alt))) continue;
+      [c.f, c.alt] = [c.alt, c.f]; c.band = (EIBI.bandOf(c.f) || {}).m;
+    }
+    out.push(c);
+  }
+  return out;
+}
+/* ---------------- cât de bine s-a auzit ---------------- */
+const hkey = c => `${c.st}|${c.zone}|${c.f}`;
+const isWeak = c => { const h = heard[hkey(c)]; return !!h && h[0] < WEAK && Date.now() - h[1] < WEAK_DAYS * 864e5; };
+let hear = { c:null, f:0, t:0, at:0, n:0, sum:0 };
+function listen(c, snr, now = Date.now()){                              // de la afișaj, cât timp se aude un post
+  if(!isSw(c) || snr == null || c.over) return;
+  if(hear.c !== c || hear.f !== c.f || now - hear.at > 5000) hear = { c, f:c.f, t:now, at:now, n:0, sum:0 };
+  hear.at = now;
+  if(now - hear.t < 3000) return;                                       // întâi se așază acordul
+  hear.n++; hear.sum += snr;
+  if(now - hear.t < 13000) return;                                      // o notă la fiecare 10 s de ascultare
+  heard[hkey(c)] = [Math.round(hear.sum / hear.n), now];
+  Object.assign(hear, { t:now - 3000, n:0, sum:0 });
+  const k = Object.keys(heard); if(k.length > 400) k.sort((a, b) => heard[a][1] - heard[b][1]).slice(0, 100).forEach(x => delete heard[x]);
+  store.set('swheard', heard);
+}
+// pe zone, apoi după frecvență; cele slabe la urmă. Postul ales nu-și schimbă locul cât îl asculți.
+const rank = c => (c !== picked() && isWeak(c) ? 100 : 0) + Object.keys(SW_LIST.zones).indexOf(c.zone);
+const order = (a, b) => rank(a) - rank(b) || a.f - b.f;
+
 // emisiunea ascultată s-a terminat: dacă pe aceeași frecvență a început alta, asta se aude (ca la orice radio)
 function follow(cur, on){
-  const next = !soon && on.find(c => c.f === cur.f);
-  if(next && R.S.power){ R.S.feed = next; if(!stations.includes(next)) stations = [...stations, next].sort((a, b) => a.f - b.f); }
+  const next = soon == null && on.find(c => c.f === cur.f && c.zone === cur.zone);
+  if(next && R.S.power){ R.S.feed = next; if(!stations.includes(next)) stations = [...stations, next].sort(order); }
   else cur.over = true;
 }
 /* CH / FEEDS ale radioului = posturile de acum (+ cel ascultat, chiar dacă s-a terminat) */
 function applyList(keep){
   const S = R.S, cur = keep || (isSw(S.feed) ? S.feed : isSw(R.CH[S.ch]) ? R.CH[S.ch] : null);
   const l = [...stations];
-  if(cur && S.power && !l.includes(cur)){ l.push(cur); l.sort((a, b) => a.f - b.f); }
+  if(cur && S.power && !l.includes(cur)){ l.push(cur); l.sort(order); }
   if(!l.length) return;
   R.CH.length = 0; R.CH.push(...l);
   R.FEEDS.length = 0; R.FEEDS.push(...l);
@@ -97,7 +136,7 @@ function next(c, now = new Date()){
   const t = utc(now); let best = null;
   for(const r of rows){
     const d = (r.s - t + 1440) % 1440;
-    if(!d || d > 720 || (r.f !== c.f && (r.st !== c.st || r.lang !== c.lang))) continue;
+    if(!d || d > 720 || !(r.f === c.f && r.zone === c.zone || r.st === c.st && r.lang === c.lang)) continue;
     const rank = d * 10 + (r.f === c.f ? 0 : 1);
     if(!best || rank < best.rank) best = { rank, r };
   }
@@ -154,7 +193,7 @@ function swapAlt(c){
   if(R.S.lock){ R.flash('KEYS LOCKED'); return; }
   R.stopScan();
   [c.f, c.alt] = [c.alt, c.f]; c.band = (EIBI.bandOf(c.f) || {}).m;
-  stations.sort((a, b) => a.f - b.f);
+  stations = clash(stations, c).sort(order);
   R.S.feed = null; R.S.freq = c.f;
   applyList(c); R.save(); R.update();
   R.flash(`REZERVA ${c.f} KHZ`);
@@ -190,14 +229,14 @@ const css = `
 .rxbox .find::placeholder{color:#7a5a30}
 .rxbox .find:focus{border-color:#ff9a2a}
 #pad .btn small b{color:#fff2dc;font-weight:700}`;
-let box = null, query = '';
+let box = null, query = '', pickZone = 'EU';
 const norm = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const esc = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function openPicker(){
   if(!box){
     box = document.createElement('div'); box.className = 'rxbox';
-    box.innerHTML = `<div class="bar"><span>RECEPTOR · UNDE SCURTE</span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
-      <div class="hint">AUTOMAT = primul din listă, cu rezervele lui. Atinge altul ca să asculți de acolo: alt loc pe hartă, altă propagare.</div>
+    box.innerHTML = `<div class="bar"><span></span><button data-a="auto">AUTOMAT</button><button data-a="close">ÎNCHIDE</button></div>
+      <div class="hint">AUTOMAT = cele cu ✓, pe rând. Atinge altul ca să asculți zona asta de acolo.</div>
       <input class="find" type="search" placeholder="Caută (în engleză: Italy, Germany…)" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"><ul></ul>`;
     document.body.appendChild(box);
     const find = box.querySelector('.find');
@@ -210,12 +249,14 @@ function openPicker(){
       else if(li) pin(li.dataset.id);
     });
   }
+  const c = picked(); pickZone = (c && c.zone) || 'EU';
+  box.querySelector('.bar span').textContent = 'RECEPTOR · ' + SW_LIST.zones[pickZone];
   box.classList.add('show');
   renderPicker(true);
   N.loadReceivers();
 }
 function pin(id){
-  N.pinReceiver(id);
+  N.pinReceiver(id, pickZone);
   box.classList.remove('show');
   R.flash(id ? 'RX FIXAT' : 'RX AUTOMAT');
   if(R.S.power && curSw()){ R.S.feed = null; R.update(); }              // reconectare pe noul receptor
@@ -223,7 +264,7 @@ function pin(id){
 function renderPicker(loading){
   if(!box) return;
   const q = norm(query);
-  let l = []; try{ l = JSON.parse(N.receivers()); }catch(e){}
+  let l = []; try{ l = JSON.parse(N.receivers(pickZone)); }catch(e){}
   if(q) l = l.filter(r => norm(r.loc + ' ' + r.name).includes(q));
   box.querySelector('ul').innerHTML = l.map(r => { const full = r.max > 0 && r.free === 0;
     return `<li data-id="${String(r.id).replace(/"/g, '')}" class="${r.pinned ? 'pin' : ''}${full ? ' full' : ''}">${r.pinned ? '● ' : ''}${esc(r.name)}${r.main ? ' ✓' : ''}
@@ -257,7 +298,7 @@ function init(r){
 const API = {
   get band(){ return band; }, get lang(){ return lang; }, langName,
   get stations(){ return stations; }, get langEmpty(){ return langEmpty; }, get soon(){ return soon; },
-  next, nextLang, tuneTo, swapAlt, openPicker,
+  next, listen, isWeak, zoneName:z => SW_LIST.zones[z] || '', nextLang, tuneTo, swapAlt, openPicker,
   toggleBand(){ setBand(band === 'SW' ? 'AIR' : 'SW'); },
 };
 return {
@@ -274,5 +315,6 @@ return {
   },
   // pentru teste
   _setBand: setBand, _stations: () => stations, _tuneTo: tuneTo, _refresh: refreshStations, _swapAlt: swapAlt, _next: next,
+  _listen: listen, _isWeak: isWeak,
 };
 })();

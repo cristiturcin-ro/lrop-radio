@@ -7,8 +7,8 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * „Radioul” de unde scurte: UN receptor, aceeași conexiune de la un post la altul. Trece pe rezervă doar
- * dacă receptorul nu dă sunet, e plin, cade de două ori la rând sau i-a expirat limita de timp.
+ * „Radioul” de unde scurte: un receptor o dată, cel al zonei postului (vezi [UberDirectory.ZONES]), aceeași
+ * conexiune de la un post la altul din zonă. În altă zonă se conectează la receptorul ei. Trece pe rezervă doar dacă receptorul nu dă sunet, e plin, cade de două ori la rând sau i-a expirat limita de timp.
  * După oprire, conexiunea se eliberează în [linger] ms, ca să nu ținem degeaba un loc.
  */
 object UberTuner {
@@ -16,43 +16,47 @@ object UberTuner {
     var openTimeout = 8_000L
     var stableAfter = 120_000L
     /** în teste: alte receptoare */
-    var fixed: () -> List<UberRx> = { UberDirectory.FIXED }
-    var others: () -> List<UberRx> = { UberDirectory.others() }
+    var fixed: (String) -> List<UberRx> = { UberDirectory.fixed(it) }
+    var others: (String) -> List<UberRx> = { UberDirectory.others(it) }
 
     private var s: UberSession? = null
     private var users = 0
     private var drops = 0
-    private var works: UberRx? = null
+    private var zone = UberDirectory.HOME
+    private val works = HashMap<String, UberRx>()           // ce a mers ultima dată, pe zonă
     private var pending: ScheduledFuture<*>? = null
     private val ex = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "uber-tuner").apply { isDaemon = true } }
 
     val current: UberSession? get() = s
     fun role(rx: UberRx) = when {
-        UberDirectory.pinned == rx.id -> "FIXAT"
-        fixed().firstOrNull()?.id == rx.id -> ""
+        UberDirectory.pinned(zone) == rx.id -> "FIXAT"
+        fixed(zone).firstOrNull()?.id == rx.id -> ""
         else -> "REZERVĂ"
     }
 
-    @Synchronized fun acquire(f: Double, mode: String): Pair<UberSession, Int> {
+    @Synchronized fun acquire(f: Double, mode: String, zone: String = UberDirectory.HOME): Pair<UberSession, Int> {
         pending?.cancel(false); pending = null
         val cur = s
-        if (cur != null && cur.alive) {
+        if (cur != null && zone != this.zone) {                // altă parte a lumii, alt receptor
+            cur.close(); s = null; users = 0; drops = 0
+        } else if (cur != null && cur.alive) {
             users++
             Radio.log("ACORD ${Math.round(f)} kHz")
             return cur to cur.retune(f, mode)
         }
-        if (cur != null) after(cur)
+        if (s != null) after(cur!!)
+        this.zone = zone
         s = null; users = 0
         val tried = HashSet<String>()
         var last: IOException? = null
-        val first = (listOfNotNull(UberDirectory.byId(UberDirectory.pinned), works) + fixed()).filter { !UberDirectory.isBusy(it) }
-        for (rx in first.asSequence() + sequence { yieldAll(others().filter { !UberDirectory.isBusy(it) }) }) {
+        val first = (listOfNotNull(UberDirectory.byId(UberDirectory.pinned(zone)), works[zone]) + fixed(zone)).filter { !UberDirectory.isBusy(it) }
+        for (rx in first.asSequence() + sequence { yieldAll(others(zone).filter { !UberDirectory.isBusy(it) }) }) {
             if (!tried.add(rx.id)) continue
             val n = UberSession(rx, f, mode, UberDirectory.http)
             try {
                 Radio.log("SDR → ${rx.name} (${rx.loc})")
                 n.open(openTimeout)
-                works = rx; Radio.rx = rx.name
+                works[zone] = rx; Radio.rx = rx.name
                 s = n; users = 1
                 return n to n.gen
             } catch (e: InterruptedException) {              // ai trecut la alt post cât se conecta: receptorul n-are nicio vină
@@ -62,7 +66,7 @@ object UberTuner {
                 if (Thread.currentThread().isInterrupted) throw e
                 last = e
                 UberDirectory.markBusy(rx)
-                if (works?.id == rx.id) works = null
+                if (works[zone]?.id == rx.id) works.remove(zone)
                 Radio.log("SDR ${rx.name}: ${e.message} → următorul")
             }
         }
@@ -78,7 +82,7 @@ object UberTuner {
         val limit = c.maxSession > 0 && up > (c.maxSession - 60) * 1000L
         drops = if (up > stableAfter) 1 else drops + 1
         if (limit || drops >= 2) {
-            drops = 0; works = null; UberDirectory.markBusy(c.rx)
+            drops = 0; works.remove(zone); UberDirectory.markBusy(c.rx)
             Radio.log("SDR ${c.rx.name}: ${if (limit) "limita de timp" else "a căzut de 2 ori"} → rezerva")
         }
     }
@@ -91,5 +95,5 @@ object UberTuner {
         pending = ex.schedule({ synchronized(this) { if (s === cur) { cur.close(); s = null; Radio.log("SDR eliberat") } } }, linger, TimeUnit.MILLISECONDS)
     }
 
-    @Synchronized fun drop() { pending?.cancel(false); pending = null; s?.close(); s = null; users = 0; drops = 0; works = null }
+    @Synchronized fun drop() { pending?.cancel(false); pending = null; s?.close(); s = null; users = 0; drops = 0; works.clear() }
 }
