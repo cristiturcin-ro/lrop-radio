@@ -1,4 +1,4 @@
-/* ================= AFIȘAJUL RADIOULUI (doar în aplicație, pe AIR și pe SW) =================
+/* ================= AFIȘAJUL RADIOULUI (aplicația și site-ul, pe AIR și pe SW) =================
    În locul antenei, al butoanelor SQL/VOL, al scalei și al afișajului vechi: un afișaj mare, „negativ” –
    portocaliu (#FF7E00, ca iluminarea bordului BMW din anii '90) pe negru.
    - SW: frecvența, postul, limba, programul, ce urmează, țara, receptorul, rețeaua, S-metrul real, benzile.
@@ -10,7 +10,7 @@
    - BAND ținut = receptorul. Atingere pe ȚARA = frecvența de rezervă. Atingere pe rândul CH = lista; pe rândul de jos = banda / grupul.
    - Ține apăsat pe afișaj = jurnalul. Volumul: butoanele telefonului. */
 window.LROP_DASH = (() => {
-const N = window.LropNative;
+const N = window.LropNative || window.LROP_WEB;
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('lropm.' + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('lropm.' + k, JSON.stringify(v)); }catch(e){} },
@@ -23,13 +23,14 @@ const $ = s => root.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' })[c]);
 
 const css = `
-body.dash .radio > .top, body.dash .grille, body.dash .dial, body.dash .body > .bezel:not(.swb),
+body.dash:not(.web) .radio > .top, body.dash .grille, body.dash .dial, body.dash .body > .bezel:not(.swb),
 body.dash #pad, body.dash .brand .model{display:none!important}
 .radio{transition:filter .25s}
 .swd{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
 body.dash .swd{display:flex}
 .swled{width:9px;height:9px;border-radius:50%;background:#2a1a0a;box-shadow:0 0 0 1px #000;align-self:center;display:none}
-body.dash .swled{display:block}
+body.dash:not(.web) .swled{display:block}      /* pe site rămân antena, SQL și VOL, cu ledul lor */
+body.dash.web .rxbox .find{display:none}
 .swled.on{background:#FF7E00;box-shadow:0 0 9px #FF7E00}
 .swb{flex:1;min-height:0;display:flex}
 .swl{--g:#FF7E00;position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;
@@ -337,7 +338,7 @@ function update(){
     set('country', c ? `${EIBI.countryName(c.itu)}${c.kw ? ` · ${c.kw} KW` : ''}${c.alt ? ` · REZ ${c.alt}` : ''}` : '—');
     const ri = json(() => N.rxInfo(), {});
     set('rx', live && ri.name ? `${ri.role ? ri.role + ' · ' : ''}${ri.loc || ri.name}` : (pw ? 'SE CONECTEAZĂ · ' + B.zoneName(c && c.zone) : c ? B.zoneName(c.zone) : '—'));
-    dbm = live ? LROP_APP.sdr.dbm : null;
+    dbm = live ? R.sdrx.dbm : null;
   } else {
     $('.ch .tag').textContent = S.chMode ? 'CH' : 'VFO';
     $('.ch .n').textContent = S.chMode ? two(S.ch + 1) + '/' + two(R.CH.length) : String(S.step).padStart(2, ' ') + 'K';
@@ -348,13 +349,13 @@ function update(){
     set('src', !c ? '—' : kiwi ? 'KIWISDR · ' + ((live && json(() => N.rxInfo(), {}).name) || '…') : c.url ? (c.source || 'STREAM') : 'LIVEATC · ' + (c.mount || ''));
     set('info', c && c.info ? c.info : '—');
     set('sql', S.mon ? 'DESCHIS (MON)' : Math.round(S.sql * 100) + ' %');
-    if(kiwi && live) dbm = LROP_APP.sdr.dbm;
+    if(kiwi && live) dbm = R.sdrx.dbm;
   }
   // S-metrul: nivelul real al receptorului (SDR) sau nivelul radioului (stream-uri)
   const lit = !pw ? 0 : dbm != null ? Math.round(SDR.meter(dbm, 8.5, 15.2, 16) * 16) : Math.round(Math.max(0, Math.min(1, S.level || 0)) * 16);
   root.querySelectorAll('.bars i').forEach((b, i) => b.classList.toggle('on', i < lit));
   $('.dbm').textContent = dbm != null ? `${sUnits(dbm)}  ${Math.round(dbm)} DBM` : (pw ? (live ? 'S' + Math.min(9, Math.round(lit / 16 * 10)) : (S.streamState || '').toUpperCase()) : '');
-  const snr = sw && live ? LROP_APP.sdr.snr : null;
+  const snr = sw && live ? R.sdrx.snr : null;
   if(snr != null && S.feed) B.listen(S.feed, snr);
   weakAt = snr != null && snr < WEAK_DB ? weakAt || Date.now() : 0;
   $('.snr').textContent = !sw ? (c && c.nominal ? 'FRECVENȚĂ ORIENTATIVĂ' : '') : snr != null ? `SNR ${Math.round(snr)} DB` : '';
@@ -390,7 +391,7 @@ function update(){
 return {
   init(r, api){
     R = r; B = api; build();
-    on = true; document.body.classList.add('dash');
+    on = true; document.body.classList.add('dash'); document.body.classList.toggle('web', !window.LropNative);
     applyLight(); setBand(B.band);
   },
   setBand,

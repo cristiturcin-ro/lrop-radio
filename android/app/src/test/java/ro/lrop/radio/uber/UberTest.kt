@@ -194,7 +194,7 @@ class UberTest {
     }
 
     @Test fun every_zone_in_the_station_list_has_receivers() {
-        val js = java.io.File("../web/sw-list.js").readText()
+        val js = java.io.File("../../sw-list.js").readText()
         val zones = Regex("""(?m)^([A-Z]{2}) \d{4}-\d{4} [A-Z0-9]{3} """).findAll(js).map { it.groupValues[1] }.toSet()
         assertEquals(UberDirectory.ZONES.keys, zones)
         assertTrue(UberDirectory.ZONES.values.all { it.size >= 2 && it.all { r -> r.url.startsWith("https://") } })

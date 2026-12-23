@@ -1,0 +1,2 @@
+# decodoarele conțin octeți pe care conversia de sfârșit de linie i-ar strica
+lib/*.js -text

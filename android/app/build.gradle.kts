@@ -13,6 +13,7 @@ val webOut = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(repoRoot) {
         include("mobile.html", "index.html", "channels.js", "sdr.js", "help.js", "keepalive.js",
+            "band.js", "dash.js", "eibi.js", "sw-list.js",
             "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png")
     }
     from(rootDir.resolve("web"))

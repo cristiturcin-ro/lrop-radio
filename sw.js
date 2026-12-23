@@ -1,8 +1,9 @@
 /* Service worker: caches only the app shell so the radio installs and opens fast.
    Audio streams and other origins are never cached. Bump VERSION to force an update. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'lrop-radio-' + VERSION;
 const SHELL = ['./mobile.html','./index.html','./channels.js','./sdr.js','./help.js','./keepalive.js',
+               './eibi.js','./websw.js','./band.js','./sw-list.js','./dash.js','./lib/opus-decoder.min.js','./lib/flac-decoder.min.js',
                './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', e => {

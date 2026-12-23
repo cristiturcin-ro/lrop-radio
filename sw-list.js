@@ -1,4 +1,4 @@
-/* ================= LISTA PENTRU UNDE SCURTE (doar în aplicație) =================
+/* ================= LISTA PENTRU UNDE SCURTE (aplicația și site-ul) =================
    Regula: emisiuni de cel puțin 90 kW, îndreptate spre zona în care stă receptorul, confirmate și în programul
    EiBi, și în ghidurile DX Guides (Tony Rogers, 21 dec 2026). Pe post și limbă: o singură zonă o dată (prima din
    ordinea de mai jos), cea mai bună frecvență și una de rezervă. Excepții: Channel 292 (10 kW, lângă receptor, ziua)

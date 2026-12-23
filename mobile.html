@@ -196,7 +196,7 @@ body{
 <script src="sdr.js"></script>
 <script src="help.js"></script>
 <script src="keepalive.js"></script>
-<script>if(window.LropNative) document.write(['app-channels','eibi','band','app-bridge'].map(s=>'<script src="'+s+'.js"><\/script>').join(''));   /* doar în aplicația Android */</script>
+<script>document.write((window.LropNative ? ['app-channels','eibi','band','app-bridge'] : ['eibi','websw','band']).map(s=>'<script src="'+s+'.js"><\/script>').join(''));   /* aplicația Android / site: BAND = AIR ⇄ SW */</script>
 <script>if('serviceWorker' in navigator && !window.LropNative) addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 <script>
 (() => {
@@ -206,7 +206,8 @@ const FEEDS = CFG.channels;
 const BANDS = CFG.bands;
 const bandIdx = f => BANDS.findIndex(b => f>=b.lo && f<=b.hi);
 const curBand = () => BANDS[Math.max(0,bandIdx(S.freq))];
-const sdr = new SDR.KiwiPlayer();
+const WEB = window.LROP_WEB || null;    // site: undele scurte (websw.js)
+const sdr = WEB ? new WEB.Player() : new SDR.KiwiPlayer();
 const APP = window.LROP_APP || null;   // aplicația Android (android/web/app-bridge.js): sunetul îl redă partea nativă
 const SDRX = APP ? APP.sdr : sdr;      // de unde vin nivelul (dbm) și numele receptorului SDR
 const isSdr = c => !!(c && c.rx);
@@ -388,7 +389,7 @@ function levels(){
   // nivelul pe care îl are semnalul când stream-ul curge (pentru squelch-ul stream-ului)
   const rxLvl = sig<=0 ? .04 : (web && live && SDRX.dbm!=null) ? Math.max(.04, SDR.meter(SDRX.dbm, 8.5, 15.2, NB)*(.55+.45*sig)) : .45+.4*sig;
   const sLvl = live ? rxLvl : .04;                       // ce arată S-metrul acum
-  const gate = lvl => S.mon || S.sql<.03 || lvl > S.sql*.9;
+  const gate = lvl => S.mon || (WEB && S.feed && S.feed.group==='SW') || S.sql<.03 || lvl > S.sql*.9;
   const open = gate(sLvl);
   const n = 1-(live?sig*.95:0);
   const v = S.vol*S.vol, on = S.power && !S.held;
@@ -420,7 +421,7 @@ msAction('previoustrack', ()=>step(-1,true));
 function setMediaSession(c){
   if(!MS) return;
   try{
-    MS.metadata = new MediaMetadata({title:c.name, artist:(c.f/1000).toFixed(3)+' MHz', album:(isSdr(c)?'KiwiSDR · ':c.url?(c.source||'Stream')+' · ':'LiveATC · ')+CFG.brand,
+    MS.metadata = new MediaMetadata({title:c.name, artist:(c.f/1000).toFixed(3)+' MHz', album:(isSdr(c)?(c.source||'SDR')+' · ':c.url?(c.source||'Stream')+' · ':'LiveATC · ')+CFG.brand,
       artwork:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}]});
   }catch(e){}
 }
@@ -465,7 +466,7 @@ function update(){
   $('status').textContent=st;
   sdrBtn.classList.toggle('show', fb && !S.flash);
   S.L=L;
-  if(APP) APP.onUpdate();
+  if(APP) APP.onUpdate(); else if(window.LROP_BAND) LROP_BAND.onUpdate();
 }
 function flash(t){ S.flash=t; update(); clearTimeout(flash.t); flash.t=setTimeout(()=>{S.flash=null;update();},1200); }
 
@@ -645,7 +646,12 @@ window.addEventListener('keydown',e=>{
 });
 
 update(); syncBtns();
-if(APP) APP.init({S, CH, FEEDS, update, syncBtns, stopScan, save, flash, dlog, isSdr});
+const API = {S, CH, FEEDS, update, syncBtns, stopScan, save, flash, dlog, isSdr, sdrx:SDRX};
+if(APP) APP.init(API);
+else if(WEB && window.LROP_BAND){
+  WEB.attach(sdr, dlog);
+  LROP_BAND.init(API).then(()=>{ if(/[?&]sw\b/.test(location.search)) LROP_BAND.show('SW'); }).catch(e=>dlog('BAND: '+e));
+}
 })();
 </script>
 </body>

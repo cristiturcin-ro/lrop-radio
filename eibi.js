@@ -1,4 +1,4 @@
-/* ================= PROGRAMUL EiBi (doar în aplicație) =================
+/* ================= PROGRAMUL EiBi =================
    EiBi (eibispace.de) = lista emisiunilor pe unde scurte, pe sezoane (A = vară, B = iarnă).
    Formatul CSV: kHz;Time(UTC);Days;ITU;Station;Lng;Target;Remarks;P;Start;Stop
    Aplicația folosește lista scurtă, verificată (sw-list.js). EiBi intră doar când aceea a expirat:

@@ -1,4 +1,4 @@
-/* ================= BAND: AIR ⇄ SW (doar în aplicație) =================
+/* ================= BAND: AIR ⇄ SW (aplicația Android și site-ul) =================
    - BAND comută între AIR (canalele de aviație) și SW (unde scurte). Afișajul și butoanele: dash.js.
    - SW = recepție reală, prin receptoare UberSDR (uber/UberDirectory.kt): câte unul pe zonă (Slovenia, Atena,
      Canare, Pennsylvania, Brazilia, India, Japonia). Lista din sw-list.js: ce emite ACUM, cu putere mare, spre
@@ -8,10 +8,11 @@
    - Postul ascultat rămâne același când își schimbă frecvența la fix; când emisiunea se termină, afișajul o spune.
    - Rezerva: a doua frecvență a emisiunii (atingere pe rândul ȚARA).
    - Fiecare bandă își ține minte ultimul post. BAND ținut apăsat = alegi receptorul (sau AUTOMAT).
-   Lucrează pe interiorul radioului (R, dat de mobile.html prin LROP_APP.init). */
+   - Sunetul: în aplicație îl redă partea nativă (LropNative), pe site websw.js (LROP_WEB: alte receptoare, doar EU și ME).
+   Lucrează pe interiorul radioului (R, dat de mobile.html la init). */
 window.LROP_BAND = (() => {
 document.write('<script src="sw-list.js"><\/script><script src="dash.js"><\/script>');   // se încarcă imediat după band.js
-const N = window.LropNative, CFG = window.RADIO_CONFIG;
+const N = window.LropNative || window.LROP_WEB, CFG = window.RADIO_CONFIG;
 const SWBAND = { name:'SW', lo:3900, hi:17900, mode:'AM', step:5 };
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('lropm.' + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -40,7 +41,7 @@ function loadRows(now = new Date()){
     ? L.rows.map(r => { const p = r.split(' '); return { zone:p[0], time:p[1], st:p[2], lang:p[3], f:+p[4], kw:+p[5], alt:+p[6] || 0, days:p[7] || '' }; })
         .filter(r => EIBI.onDay(r.days, (now.getUTCDay() + 6) % 7 + 1))
     : EIBI.shortRows(sched, L.stations, now);
-  rows = src.map(r => { const s = EIBI.mins(r.time), e = EIBI.mins(r.time.slice(5)) || 1440;
+  rows = src.filter(r => !Array.isArray(N.zones) || N.zones.includes(r.zone)).map(r => { const s = EIBI.mins(r.time), e = EIBI.mins(r.time.slice(5)) || 1440;
     return Object.assign(r, { s, e: e <= s ? e + 1440 : e }); });
 }
 const inRow = (r, t) => (t >= r.s && t < r.e) || (t + 1440 >= r.s && t + 1440 < r.e);
@@ -48,7 +49,7 @@ const utc = d => d.getUTCHours() * 60 + d.getUTCMinutes();
 function toChannel(r){
   const key = r.st + '|' + r.lang, st = SW_LIST.stations[r.st];
   let c = objs.get(key);
-  if(!c){ c = { key, group:'SW', mode:'AM', rx:['auto'], source:'UberSDR', st:r.st, lang:r.lang,
+  if(!c){ c = { key, group:'SW', mode:'AM', rx:['auto'], source:window.LropNative ? 'UberSDR' : 'WebSDR', st:r.st, lang:r.lang,
                 city:st.city, btn:st.city, station:st.name, world:st.name, itu:st.itu, name:st.city + ' · ' + st.name }; objs.set(key, c); }
   c.over = false;
   const slot = r.zone + r.time + r.f;
@@ -129,8 +130,9 @@ function applyList(keep){
   const i = l.indexOf(cur);
   S.ch = i >= 0 ? i : Math.max(0, Math.min(S.ch, l.length - 1));
   if(i < 0) S.freq = l[S.ch].f;
-  LROP_APP.setPlaylist(R.FEEDS);
+  playlist();
 }
+const playlist = () => { if(window.LROP_APP) LROP_APP.setPlaylist(R.FEEDS); };     // pentru notificarea aplicației
 // ce urmează: pe aceeași frecvență sau același post în aceeași limbă (ce vine mai repede, în următoarele 12 ore)
 function next(c, now = new Date()){
   const t = utc(now); let best = null;
@@ -165,7 +167,7 @@ function setBand(b, initial){
   } else {
     R.CH.length = 0; R.CH.push(...AIR_CH);
     R.FEEDS.length = 0; R.FEEDS.push(...AIR_FEEDS);
-    LROP_APP.setPlaylist(R.FEEDS);
+    playlist();
     const m = mem.AIR;
     S.ch = Math.min(m ? m.ch : S.ch, R.CH.length - 1);
     S.chMode = m ? m.chMode : true;
@@ -276,7 +278,7 @@ function renderPicker(loading){
 function loadSchedule(){                                                // doar pentru când expiră lista scurtă
   let txt = ''; try{ txt = N.eibi(); }catch(e){}
   const use = t => { sched = EIBI.parse(t); refreshStations(); };
-  if(txt){ use(txt); return Promise.resolve(); }
+  if(txt || !window.LropNative){ use(txt); return Promise.resolve(); }
   return fetch('eibi.csv').then(r => r.ok ? r.arrayBuffer() : new ArrayBuffer(0)).then(b => use(new TextDecoder('windows-1252').decode(b))).catch(() => use(''));
 }
 function init(r){
@@ -304,6 +306,7 @@ const API = {
 return {
   init,
   get band(){ return band; },
+  show(b){ if(b !== band) setBand(b, true); },
   onUpdate(){ if(DASH) DASH.update(); },
   onNative(ev){
     if(ev.type === 'receivers') renderPicker(false);

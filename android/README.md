@@ -15,7 +15,7 @@ Fiecare push pe `main` construiește un APK nou și îl pune în Releases (GitHu
 Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ## Ce e diferit față de site
-- **Afișajul e altul** (`web/dash.js`), același pe AIR și pe SW, în stilul bordurilor de mașină din anii '90:
+- **Afișajul e altul** (`dash.js`), același pe AIR și pe SW, în stilul bordurilor de mașină din anii '90:
   portocaliu `#FF7E00` pe negru. Antena, SQL, VOL și scala dispar (volumul = butoanele telefonului; squelch-ul
   rămâne la valoarea salvată, MON îl deschide).
 - **LIGHT − / +**: 5 trepte, ținute minte, pe tot radioul (afișaj, butoane, carcasă), pe ambele benzi.
@@ -26,7 +26,7 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
   Atingere pe rândul CH = lista.
 - **SW = câte un receptor pe zonă, o listă verificată.** Sunetul vine de la receptoare UberSDR (ubersdr.org) așezate acolo
   unde bat emisiunile (`uber/UberDirectory.kt`): EU Slovenia, ME Atena, AF Canare, NA Pennsylvania, SA Itajaí, IN Bangalore,
-  JP Yokohama, fiecare cu rezerve. Lista (`web/sw-list.js`) are emisiunile de cel puțin 90 kW spre zona receptorului, care
+  JP Yokohama, fiecare cu rezerve. Lista (`sw-list.js`) are emisiunile de cel puțin 90 kW spre zona receptorului, care
   apar și în EiBi, și în ghidurile DX Guides (Tony Rogers): câte o frecvență pe post și limbă, într-o singură zonă o dată.
   Lista merge pe zone; în aceeași zonă un post nou e doar un acord, în altă zonă se face o conexiune nouă.
   Radioul ține minte SNR-ul posturilor ascultate: cele sub 10 dB trec la coada listei 3 zile.
@@ -41,11 +41,17 @@ Semnarea folosește secretele repo-ului: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
 - SCAN pe canale îl face serviciul, deci merge și cu ecranul blocat.
 - Jurnalul (ține apăsat pe afișaj) arată și evenimentele native, marcate cu ▸.
 
+## Undele scurte pe site
+Aceeași bandă SW, cu aceeași listă, dar alte receptoare: UberSDR nu dă sunet paginilor de pe alte site-uri (`enable_cors`
+e oprit la toate), așa că `websw.js` folosește receptoare PhantomSDR+ / NovaSDR care acoperă 0–30 MHz și răspund pe https:
+Messina, Jaworzno (Polonia) și Atena. Merg doar zonele EU și ME. Fără SNR (receptoarele nu-l trimit cu sunetul), iar după
+sezonul listei nu există rezerva din EiBi. Link direct: `mobile.html?sw`.
+
 ## Cum e făcută
-- `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `band.js`
-  (BAND, posturile de acum, limba), `sw-list.js` (lista scurtă), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi,
-  de rezervă), `app-channels.js` (canalele HF).
-  Restul interfeței (`mobile.html`, `channels.js`…) se copiază la build din rădăcina repo-ului.
+- Rădăcina repo-ului – comun cu site-ul, se copiază la build: `mobile.html`, `channels.js`…, `band.js` (BAND, posturile
+  de acum, limba), `sw-list.js` (lista verificată), `dash.js` (afișajul AIR/SW), `eibi.js` (programul EiBi, de rezervă).
+- `web/` – fișiere doar pentru aplicație: `app-bridge.js` (legătura cu partea nativă), `app-channels.js` (canalele HF).
+- Doar pe site: `websw.js` (undele scurte în browser) și `lib/` (decodoare Opus și FLAC, licență MIT).
 - `app/src/main/java/ro/lrop/radio/` – `MainActivity` (WebView), `Bridge` (`window.LropNative`),
   `RadioService` (Media3), `Reconnector`, `NoisePlayer`, `EiBi`; în `uber/` clientul UberSDR (unde scurte), iar în
   `kiwi/` clientul KiwiSDR (doar canalele HF de aviație).
